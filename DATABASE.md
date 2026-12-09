@@ -1,0 +1,461 @@
+# SellerPilot AI Database
+
+Version: 0.1
+Status: Design only. No database, migration, or table exists yet in v0.1.
+
+Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See ARCHITECTURE.md for the system design.
+
+## 1. Principles
+
+- PostgreSQL is the only system of record for business data.
+- Every business table has an `organization_id`. Every query for business data includes it.
+- Every table has `id` as a UUID, `created_at`, and `updated_at` in UTC.
+- Money is stored in minor units with a currency code, for example cents with USD, or as a decimal with a currency code. The exact representation is settled in v0.2 and recorded in API.md. Do not mix representations.
+- No business data is stored in Redis as the only copy.
+- Migrations are version controlled with Alembic. No manual schema changes in production.
+- Soft delete or archive is used where deletion must be auditable, for example organizations, stores, products, and approvals. Hard delete is used only for data that must be deleted under a data deletion request, and that deletion is audit logged.
+- Embeddings help matching. They do not replace GTIN, SKU, or exact supplier matching, and they do not invent a match.
+
+## 2. Entity relationship diagram
+
+```text
+users
+  |
+  |--< organization_memberships >-- organizations
+  |                                    |
+  |                                    |--< stores
+  |                                    |--< products
+  |                                    |--< suppliers
+  |                                    |--< customers
+  |                                    |--< agent_configs
+  |                                    |--< permissions
+  |                                    |--< subscriptions
+  |                                    |--< usage_records
+  |
+organizations --< audit_logs
+organizations --< notifications
+organizations --< decisions
+organizations --< approvals
+organizations --< agent_runs
+
+stores
+  |--< store_credentials (one row per store, encrypted tokens)
+  |--< sync_runs
+  |--< listings
+  |--< inventory_levels
+  |--< orders
+  |--< integration_logs
+  |--< webhooks_received
+
+products
+  |--< product_marketplace_mappings
+  |--< product_supplier_mappings
+  |--< product_variants
+  |--< product_images
+  |--< product_research_results
+  |--< profit_calculations
+  |--< inventory_levels
+
+listings
+  |--< listing_drafts
+  |--< listing_quality_scores
+
+suppliers
+  |--< supplier_products
+  |--< supplier_prices
+  |--< supplier_availability
+
+orders
+  |--< order_items
+  |--< order_exceptions
+  |--< order_messages
+
+customers
+  |--< customer_messages
+  |--< conversations
+
+agents (registry, not per tenant)
+  |--< agent_configs (per organization)
+  |--< agent_runs
+        |--< agent_run_steps
+        |--< agent_tool_calls
+
+decisions
+  |--< approvals (one approval per decision that needs one, or none)
+
+subscriptions
+  |--< usage_records
+  |--< invoices
+
+plans (configuration, not per tenant)
+  |--< subscriptions
+```
+
+## 3. Tables
+
+This section lists every table planned for the MVP, with its purpose and key columns. Full column types, constraints, and indexes are defined in the Alembic migrations in v0.2 and v0.3. Do not treat this list as a migration.
+
+### 3.1 Auth and organizations
+
+`users`
+
+- `id`, `email` unique, `password_hash`, `full_name`, `email_verified_at`, `last_login_at`, `created_at`, `updated_at`.
+- Purpose: seller accounts. Passwords are hashed with Argon2id. Plain passwords are never stored.
+
+`organizations`
+
+- `id`, `name`, `slug` unique, `owner_user_id`, `timezone`, `currency_code`, `created_at`, `updated_at`, `deleted_at`.
+- Purpose: the tenant. Every business record belongs to one organization.
+
+`organization_memberships`
+
+- `id`, `organization_id`, `user_id`, `role`, `invited_by_user_id`, `joined_at`, `created_at`, `updated_at`.
+- Role values: `owner`, `admin`, `manager`, `operator`, `viewer`. See ARCHITECTURE.md section 7.2.
+- Unique on (`organization_id`, `user_id`).
+
+`password_reset_tokens`
+
+- `id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`.
+- Purpose: password recovery. Tokens are stored hashed, expire, and are single use.
+
+`email_verification_tokens`
+
+- `id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`.
+- Purpose: email verification. Same rules as password reset tokens.
+
+`refresh_tokens`
+
+- `id`, `user_id`, `token_hash`, `expires_at`, `revoked_at`, `created_at`.
+- Purpose: rotating refresh tokens. Stored hashed, revocable.
+
+### 3.2 Stores and integrations
+
+`stores`
+
+- `id`, `organization_id`, `provider`, `provider_store_id`, `name`, `url`, `currency_code`, `status`, `last_synced_at`, `last_sync_error`, `created_at`, `updated_at`, `deleted_at`.
+- Provider values: `shopify`, `ebay`, `amazon`, `supplier_csv`. More providers are added only through the adapter interface.
+- Status values: `connected`, `syncing`, `error`, `needs_reconnection`, `disconnected`.
+- Unique on (`organization_id`, `provider`, `provider_store_id`).
+
+`store_credentials`
+
+- `id`, `store_id` unique, `access_token_encrypted`, `refresh_token_encrypted`, `token_expires_at`, `scopes`, `created_at`, `updated_at`.
+- Purpose: encrypted OAuth tokens. Tokens are never returned in API responses. Encryption is AES-256-GCM with a key from the environment in v0.2, moving to a managed secret store in production.
+
+`integration_capabilities`
+
+- `id`, `provider`, `provider_version`, `operation`, `support_status`, `notes`, `verified_at`, `verified_by`, `created_at`, `updated_at`.
+- Support status values: `supported`, `partial`, `not_supported`, `unverified`.
+- Purpose: the capability registry. A capability is not marked supported until tested against a real test account or a documented permitted sandbox.
+
+`sync_runs`
+
+- `id`, `organization_id`, `store_id`, `sync_type`, `status`, `started_at`, `finished_at`, `records_processed`, `records_created`, `records_updated`, `records_failed`, `error_code`, `error_message`, `idempotency_key` unique, `created_at`.
+- Sync type values: `products`, `listings`, `inventory`, `orders`, `full`.
+- Status values: `queued`, `running`, `completed`, `partial`, `failed`.
+
+`integration_logs`
+
+- `id`, `organization_id`, `store_id`, `provider`, `operation`, `status`, `request_id`, `response_code`, `duration_ms`, `error_code`, `error_message`, `created_at`.
+- Purpose: per call log for integration health and debugging. No tokens or full customer data in logs.
+
+`webhooks_received`
+
+- `id`, `organization_id`, `store_id`, `provider`, `event_id` unique per provider, `event_type`, `payload_raw`, `signature_verified`, `processed_at`, `created_at`.
+- Purpose: raw webhook storage before normalisation. Duplicate deliveries are deduplicated by event id.
+
+### 3.3 Products, listings, inventory
+
+`products`
+
+- `id`, `organization_id`, `sku`, `name`, `description`, `brand`, `gtin`, `upc`, `ean`, `category`, `image_url`, `status`, `created_at`, `updated_at`, `deleted_at`.
+- Purpose: unified product model across marketplaces and suppliers.
+- GTIN, UPC, and EAN are stored where available. Missing values are null, not guessed.
+- Unique on (`organization_id`, `sku`) where sku is present.
+
+`product_variants`
+
+- `id`, `product_id`, `sku`, `name`, `attributes_json`, `price_minor`, `currency_code`, `created_at`, `updated_at`.
+- Purpose: size, colour, and other variants.
+
+`product_images`
+
+- `id`, `product_id`, `url`, `position`, `created_at`.
+- Purpose: product images. Only URLs from permitted sources are stored.
+
+`product_marketplace_mappings`
+
+- `id`, `organization_id`, `product_id`, `store_id`, `provider_product_id`, `provider_listing_id`, `created_at`, `updated_at`.
+- Unique on (`store_id`, `provider_product_id`).
+
+`product_supplier_mappings`
+
+- `id`, `organization_id`, `product_id`, `supplier_id`, `supplier_product_id`, `match_type`, `match_confidence`, `created_at`, `updated_at`.
+- Match type values: `gtin`, `sku`, `title`, `image`, `text`, `manual`.
+- Match confidence is a score from 0 to 1 with the reason stored in the research result, not a guessed certainty.
+
+`listings`
+
+- `id`, `organization_id`, `store_id`, `product_id`, `provider_listing_id`, `title`, `description`, `price_minor`, `currency_code`, `quantity`, `status`, `last_synced_at`, `created_at`, `updated_at`.
+- Status values: `active`, `inactive`, `sold_out`, `ended`, `unknown`.
+
+`listing_drafts`
+
+- `id`, `organization_id`, `listing_id`, `created_by_user_id`, `agent_run_id`, `title`, `description`, `keywords_json`, `attributes_json`, `status`, `approved_by_user_id`, `approved_at`, `published_at`, `publish_result`, `created_at`, `updated_at`.
+- Status values: `draft`, `pending_approval`, `approved`, `rejected`, `published`, `publish_failed`.
+- Purpose: listing changes prepared by the Listing Optimization Agent. Nothing is published from a draft without approval.
+
+`listing_quality_scores`
+
+- `id`, `organization_id`, `listing_id`, `score`, `completeness_score`, `issues_json`, `calculated_at`, `created_at`.
+- Purpose: before and after comparison. Issues are stored as structured data, not free text only.
+
+`inventory_levels`
+
+- `id`, `organization_id`, `store_id`, `product_id`, `variant_id`, `quantity_on_hand`, `quantity_reserved`, `quantity_available`, `last_synced_at`, `created_at`, `updated_at`.
+- Unique on (`store_id`, `product_id`, `variant_id`).
+
+`inventory_movements`
+
+- `id`, `organization_id`, `store_id`, `product_id`, `variant_id`, `quantity_change`, `reason`, `reference_id`, `created_at`.
+- Reason values: `sync`, `sale`, `return`, `adjustment`, `purchase`, `correction`.
+- Purpose: stock movement history.
+
+### 3.4 Orders and customers
+
+`orders`
+
+- `id`, `organization_id`, `store_id`, `provider_order_id`, `order_number`, `status`, `total_minor`, `currency_code`, `buyer_name`, `ordered_at`, `fulfilled_at`, `tracking_number`, `carrier`, `created_at`, `updated_at`.
+- Unique on (`store_id`, `provider_order_id`).
+- Buyer PII is stored only where the marketplace API provides it and the seller is authorised to receive it. Amazon PII access requires Amazon approval and is recorded as a restriction.
+
+`order_items`
+
+- `id`, `order_id`, `product_id`, `listing_id`, `sku`, `quantity`, `price_minor`, `currency_code`, `created_at`.
+
+`order_exceptions`
+
+- `id`, `organization_id`, `order_id`, `exception_type`, `severity`, `status`, `details_json`, `detected_at`, `resolved_at`, `resolution`, `created_at`, `updated_at`.
+- Exception type values: `payment_issue`, `fulfillment_delay`, `tracking_issue`, `late_delivery_risk`, `supplier_stock_issue`, `cancellation_request`, `failed_fulfillment`.
+- Status values: `open`, `in_progress`, `resolved`, `closed_unresolved`.
+
+`customers`
+
+- `id`, `organization_id`, `store_id`, `provider_customer_id`, `name`, `email`, `created_at`, `updated_at`.
+- Unique on (`store_id`, `provider_customer_id`).
+
+`conversations`
+
+- `id`, `organization_id`, `store_id`, `customer_id`, `order_id`, `provider_conversation_id`, `status`, `last_message_at`, `created_at`, `updated_at`.
+- Status values: `open`, `waiting_seller`, `waiting_customer`, `resolved`, `escalated`.
+
+`customer_messages`
+
+- `id`, `conversation_id`, `direction`, `sender`, `body`, `classification`, `sent_at`, `created_at`.
+- Direction values: `inbound`, `outbound`.
+- Classification values: `question`, `shipping`, `return`, `refund`, `complaint`, `dispute`, `other`, `unclassified`.
+
+### 3.5 Suppliers
+
+`suppliers`
+
+- `id`, `organization_id`, `name`, `website`, `contact_email`, `status`, `created_at`, `updated_at`, `deleted_at`.
+- Status values: `active`, `inactive`, `unverified`.
+
+`supplier_products`
+
+- `id`, `organization_id`, `supplier_id`, `supplier_product_id`, `name`, `sku`, `gtin`, `price_minor`, `currency_code`, `stock_quantity`, `shipping_estimate_days`, `last_checked_at`, `created_at`, `updated_at`.
+- Unique on (`supplier_id`, `supplier_product_id`).
+
+`supplier_prices`
+
+- `id`, `organization_id`, `supplier_id`, `supplier_product_id`, `price_minor`, `currency_code`, `recorded_at`, `created_at`.
+- Purpose: price history. Every price change is a new row. Old rows are not overwritten.
+
+`supplier_availability`
+
+- `id`, `organization_id`, `supplier_id`, `supplier_product_id`, `in_stock`, `quantity`, `recorded_at`, `created_at`.
+- Purpose: availability history.
+
+`supplier_reliability_scores`
+
+- `id`, `organization_id`, `supplier_id`, `score`, `orders_count`, `on_time_count`, `issues_count`, `calculated_at`, `created_at`.
+- Purpose: reliability from recorded history only. A supplier with no history gets no score, not a guessed score.
+
+### 3.6 Profit
+
+`profit_calculations`
+
+- `id`, `organization_id`, `product_id`, `store_id`, `supplier_id`, `selling_price_minor`, `currency_code`, `inputs_json`, `assumptions_json`, `formula_version`, `gross_profit_minor`, `net_contribution_minor`, `margin_percent`, `roi_percent`, `break_even_price_minor`, `calculated_at`, `calculated_by`, `created_at`.
+- Purpose: deterministic profit audit trail. Inputs and assumptions are stored with every result, so any figure can be recalculated and checked.
+- `calculated_by` values: `system`, `user`, `agent`. Never a language model.
+
+`profit_scenarios`
+
+- `id`, `organization_id`, `profit_calculation_id`, `name`, `inputs_json`, `result_json`, `created_at`.
+- Purpose: pricing simulations with the same formulas and stored inputs.
+
+### 3.7 Agents, decisions, approvals
+
+`agents`
+
+- `id`, `name` unique, `version`, `description`, `default_permission`, `config_schema_json`, `created_at`, `updated_at`.
+- Purpose: agent registry. Names: `product_research`, `competitor_intelligence`, `listing_optimization`, `inventory_intelligence`, `profit_intelligence`, `supplier_intelligence`, `customer_support`, `order_operations`.
+
+`agent_configs`
+
+- `id`, `organization_id`, `agent_id`, `enabled`, `permission_level`, `schedule`, `model`, `token_budget`, `timeout_seconds`, `retry_limit`, `settings_json`, `created_at`, `updated_at`.
+- Unique on (`organization_id`, `agent_id`).
+
+`agent_runs`
+
+- `id`, `organization_id`, `agent_id`, `trigger`, `status`, `correlation_id`, `input_json`, `output_json`, `tokens_used`, `duration_ms`, `error_code`, `error_message`, `started_at`, `finished_at`, `created_at`.
+- Status values: `queued`, `running`, `waiting_approval`, `completed`, `failed`, `cancelled`, `timed_out`.
+- Trigger values: `schedule`, `webhook`, `event`, `manual`, `agent_handoff`.
+
+`agent_run_steps`
+
+- `id`, `agent_run_id`, `step_name`, `status`, `input_json`, `output_json`, `duration_ms`, `created_at`.
+- Purpose: LangGraph node trace. Each step is stored.
+
+`agent_tool_calls`
+
+- `id`, `agent_run_id`, `step_id`, `tool_name`, `input_json`, `output_json`, `duration_ms`, `tokens_used`, `created_at`.
+- Purpose: tool call trace.
+
+`decisions`
+
+- `id`, `organization_id`, `agent_run_id`, `trigger`, `evidence_json`, `data_sources_json`, `analysis`, `recommendation`, `confidence`, `confidence_reason`, `estimated_financial_impact_minor`, `financial_impact_calculable`, `risk_assessment`, `required_permission`, `execution_status`, `verification_result`, `created_at`, `updated_at`.
+- Execution status values: `pending`, `approved`, `rejected`, `executed`, `failed`, `verified`, `unverified`.
+
+`approvals`
+
+- `id`, `organization_id`, `decision_id`, `action_type`, `action_payload_json`, `requested_by`, `requested_at`, `status`, `decided_by_user_id`, `decided_at`, `decision_reason`, `created_at`, `updated_at`.
+- Status values: `pending`, `approved`, `rejected`, `expired`, `cancelled`.
+- Action type values: `listing_publish`, `message_send`, `refund`, `cancellation`, `purchase`, `price_change`, `supplier_switch`, `other`.
+
+`execution_history`
+
+- `id`, `organization_id`, `agent_run_id`, `decision_id`, `approval_id`, `action_type`, `status`, `result_json`, `verified`, `verified_at`, `created_at`.
+- Purpose: what was executed, what happened, and whether it was verified.
+
+### 3.8 Permissions and audit
+
+`permissions`
+
+- `id`, `organization_id`, `agent_id`, `store_id`, `action_type`, `permission_level`, `spending_limit_minor`, `currency_code`, `requires_approval`, `created_at`, `updated_at`.
+- Purpose: per agent, per store, per action permissions. The most restrictive setting applies.
+
+`emergency_stops`
+
+- `id`, `organization_id`, `active`, `activated_by_user_id`, `activated_at`, `deactivated_by_user_id`, `deactivated_at`, `reason`, `created_at`.
+- Purpose: emergency stop state and history.
+
+`audit_logs`
+
+- `id`, `organization_id`, `user_id`, `agent_id`, `action`, `resource_type`, `resource_id`, `result`, `details_json`, `ip_address`, `created_at`.
+- Purpose: append only audit trail. Audit logs are not editable through the API.
+- Action values include: `login`, `logout`, `permission_changed`, `approval_granted`, `approval_rejected`, `action_executed`, `emergency_stop_activated`, `emergency_stop_deactivated`, `store_connected`, `store_disconnected`, `token_revoked`, `subscription_changed`.
+
+### 3.9 Billing and usage
+
+`plans`
+
+- `id`, `name` unique, `description`, `limits_json`, `created_at`, `updated_at`.
+- Name values: `starter`, `growth`, `professional`, `enterprise`.
+- Limits are stored as JSON and are configurable. No plan limit is hardcoded in application code.
+
+`subscriptions`
+
+- `id`, `organization_id`, `plan_id`, `stripe_customer_id`, `stripe_subscription_id`, `status`, `current_period_start`, `current_period_end`, `cancelled_at`, `created_at`, `updated_at`.
+- Status values: `active`, `trialing`, `past_due`, `cancelled`, `unpaid`, `incomplete`.
+
+`usage_records`
+
+- `id`, `organization_id`, `metric`, `quantity`, `period_start`, `period_end`, `created_at`.
+- Metric values: `stores`, `orders_processed`, `products_monitored`, `agent_executions`, `ai_tokens`, `workflow_executions`, `storage_mb`.
+- Purpose: usage metering per billing period.
+
+`invoices`
+
+- `id`, `organization_id`, `subscription_id`, `stripe_invoice_id`, `amount_minor`, `currency_code`, `status`, `issued_at`, `paid_at`, `created_at`.
+- Purpose: billing history. Invoices are read from Stripe, not invented.
+
+### 3.10 Notifications and research
+
+`notifications`
+
+- `id`, `organization_id`, `user_id`, `type`, `title`, `body`, `severity`, `read_at`, `created_at`.
+- Type values: `critical_alert`, `approval_requested`, `agent_completed`, `sync_failed`, `supplier_change`, `inventory_alert`, `order_exception`, `daily_summary`, `weekly_report`.
+- Severity values: `info`, `warning`, `critical`.
+
+`notification_preferences`
+
+- `id`, `organization_id`, `user_id`, `channel`, `type`, `enabled`, `created_at`, `updated_at`.
+- Channel values: `in_app`, `email`.
+
+`product_research_results`
+
+- `id`, `organization_id`, `product_id`, `agent_run_id`, `demand_score`, `sales_velocity`, `trend_momentum`, `competition_score`, `supplier_match_score`, `profitability_score`, `risk_score`, `confidence_score`, `data_sources_json`, `missing_data_json`, `rank_score`, `created_at`.
+- Purpose: explainable ranking. Each score is stored with its source. Missing data is listed in `missing_data_json`, not hidden.
+
+`competitor_trackings`
+
+- `id`, `organization_id`, `store_id`, `competitor_listing_id`, `title`, `url`, `price_minor`, `currency_code`, `status`, `created_at`, `updated_at`.
+- Purpose: configured competitor listings to monitor.
+
+`competitor_price_history`
+
+- `id`, `competitor_tracking_id`, `price_minor`, `currency_code`, `recorded_at`, `created_at`.
+- Purpose: price change history.
+
+`csv_imports`
+
+- `id`, `organization_id`, `user_id`, `import_type`, `file_name`, `rows_total`, `rows_succeeded`, `rows_failed`, `status`, `error_summary_json`, `created_at`.
+- Import type values: `supplier_catalog`, `supplier_prices`, `supplier_availability`, `products`, `inventory`.
+- Purpose: CSV import audit trail.
+
+## 4. Indexes
+
+Indexes are defined in migrations. Planned indexes include:
+
+- Every `organization_id` column used in a query, usually as part of a composite index with the business key.
+- `stores (organization_id, provider, provider_store_id)`.
+- `products (organization_id, sku)`, `products (organization_id, gtin)`.
+- `listings (store_id, provider_listing_id)`, `listings (organization_id, product_id)`.
+- `inventory_levels (store_id, product_id, variant_id)`.
+- `orders (store_id, provider_order_id)`, `orders (organization_id, ordered_at)`.
+- `order_exceptions (organization_id, status)`.
+- `agent_runs (organization_id, agent_id, started_at)`.
+- `decisions (organization_id, execution_status)`.
+- `approvals (organization_id, status)`.
+- `audit_logs (organization_id, created_at)`.
+- `usage_records (organization_id, metric, period_start)`.
+- `supplier_prices (supplier_id, supplier_product_id, recorded_at)`.
+- `product_research_results (organization_id, rank_score)`.
+
+No index is added without a query that needs it. Index changes are made through migrations.
+
+## 5. Migrations
+
+- Tool: Alembic, with migration files in `apps/api/alembic/versions/`.
+- Every migration has a revision id, a down revision, an up function, and a down function.
+- Migrations are run in order, in development, staging, and production, from the same files.
+- A migration that changes a table with data must handle existing rows. It must not fail on nulls it did not expect, and it must not delete data silently.
+- Migrations are tested against a fresh database and against a database migrated from the previous version.
+- No manual schema change is made directly in the database. If a manual change is needed to fix production, it is written as a migration first.
+
+## 6. Data rules
+
+- Tenant isolation: every business query includes `organization_id`. See ARCHITECTURE.md section 7.
+- Money: stored in minor units with a currency code, or as a decimal with a currency code, decided in v0.2. One representation only.
+- Dates: stored in UTC. The frontend converts to the seller's timezone for display.
+- Enums: stored as text with a check constraint, or as a Postgres enum. New values are added through a migration.
+- JSON columns: used for structured data that does not need its own table, such as `attributes_json`, `inputs_json`, and `evidence_json`. JSON is not used to hide a missing table.
+- Embeddings: stored in a pgvector column on a dedicated table for product and support matching, linked by product id or message id. Embeddings are regenerated when the source text changes. A missing embedding means no match, not a guessed match.
+- Deletion: user data deletion requests delete or anonymise personal data and are audit logged. Business records needed for billing and audit are retained for the period required by law and by the data retention policy in SECURITY.md.
+- Backups: production backups are daily, with point in time recovery where the host supports it. Backup restoration is tested in v1.5. Backups are not a v0.1 item.
+
+## 7. What is not in v0.1
+
+No table, migration, index, or seed data exists in v0.1. This document is the design. The first migrations are built in v0.2, starting with users, organizations, memberships, and stores, and are tested against a fresh PostgreSQL database.

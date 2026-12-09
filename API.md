@@ -1,0 +1,348 @@
+# SellerPilot AI API
+
+Version: 0.1
+Status: Conventions and planned endpoints only. No API exists yet in v0.1.
+
+Base URL in development: `http://localhost:8000`
+Base path: `/api/v1`
+Health endpoints are outside the versioned path: `/health` and `/health/ready`.
+
+## 1. Conventions
+
+### 1.1 Format
+
+- JSON only for request and response bodies.
+- Content type: `application/json`.
+- Dates: UTC, ISO 8601, for example `2026-12-09T06:00:00Z`.
+- Money: stored and returned in minor units with a currency code, for example `{"amount_minor": 1999, "currency_code": "USD"}`. The exact representation is settled in v0.2 and recorded here. Do not mix minor units and decimals in the same API.
+- IDs: UUID strings.
+- Language: English field names, lower snake case for JSON fields, for example `organization_id`, `created_at`.
+
+### 1.2 Versioning
+
+- Version is in the path: `/api/v1`.
+- Breaking changes get a new version, for example `/api/v2`. Non breaking additions, such as a new optional field, stay in the same version.
+- Old versions are supported for at least one version after the new version is released, unless a security issue forces an earlier removal. Removal is announced in the changelog.
+
+### 1.3 Authentication
+
+- Auth header: `Authorization: Bearer <access_token>`.
+- Access tokens are short lived JWTs. Refresh tokens are rotating and stored hashed.
+- Unauthenticated requests return `401` with code `unauthorized`.
+- Requests from a user who is authenticated but not allowed to do the action return `403` with code `forbidden`.
+- The organization is taken from the authenticated session and membership. The client does not choose the organization by sending an id in the body as the authority. List endpoints are scoped to the caller's organizations.
+- Server to server API keys are planned in v0.3. They are not in v0.1 or v0.2.
+
+### 1.4 Pagination
+
+List endpoints accept:
+
+- `limit`: default 20, maximum 100.
+- `cursor`: opaque cursor for the next page, or `offset` where cursor pagination is not practical. The choice per endpoint is recorded in its section in a later version. Do not mix cursor and offset on the same endpoint.
+
+List responses use this shape:
+
+```json
+{
+  "data": [],
+  "pagination": {
+    "limit": 20,
+    "next_cursor": "opaque-cursor-or-null",
+    "total": 0
+  }
+}
+```
+
+`total` is the count for the current filter, not the count for the whole table.
+
+### 1.5 Errors
+
+Error responses use this shape:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Human readable message.",
+    "details": {
+      "field": "What is wrong with this field."
+    }
+  }
+}
+```
+
+Stable error codes:
+
+- `unauthorized`: missing or invalid token.
+- `forbidden`: authenticated but not allowed.
+- `not_found`: the resource does not exist, or the caller cannot see it. Do not reveal whether a resource exists in another organization.
+- `validation_error`: input failed validation. Details name the field.
+- `conflict`: the request conflicts with current state, for example a duplicate.
+- `rate_limited`: too many requests. Response includes a retry hint.
+- `unprocessable`: the request is valid but cannot be carried out, for example a calculation with missing inputs.
+- `internal_error`: unexpected server error. No stack trace is returned.
+
+Validation errors return `422` for Pydantic validation, or `400` for a business validation error, decided per endpoint in v0.2 and recorded here. The error code is the same either way.
+
+### 1.6 Idempotency
+
+- POST endpoints that change state accept an `Idempotency-Key` header.
+- The server stores the key, the request fingerprint, and the result for 24 hours.
+- A retry with the same key and the same request returns the stored result with the same status code, instead of repeating the action.
+- A retry with the same key and a different request returns `409` with code `conflict`.
+- Idempotency keys are scoped to the organization and the endpoint.
+
+### 1.7 Rate limiting
+
+- Limits are per organization and per user.
+- Exceeding a limit returns `429` with code `rate_limited` and a `Retry-After` header.
+- Rate limit errors are not treated as data errors in sync or agent runs. They trigger backoff and retry.
+
+### 1.8 Webhooks from marketplaces
+
+- Webhook endpoints are per provider, for example `/api/v1/webhooks/shopify`, `/api/v1/webhooks/ebay`.
+- Every webhook is verified by signature before processing. An unverified webhook is rejected with `401` and logged.
+- Verified webhooks are stored raw in `webhooks_received`, then normalised. Duplicate deliveries are deduplicated by event id.
+- Webhook processing is asynchronous. The endpoint returns `200` after storing the webhook, not after full processing.
+
+## 2. Health endpoints
+
+`GET /health`
+
+- Liveness check. Returns `200` with `{"status": "ok"}` when the process is running. No database check.
+
+`GET /health/ready`
+
+- Readiness check. Returns `200` with `{"status": "ready"}` when the database and Redis are reachable. Returns `503` when a dependency is down. Returns no business data.
+
+## 3. Planned endpoints
+
+These endpoints are planned for v0.2 onward. They do not exist in v0.1. The list is the contract for implementation. If an endpoint is not built, it is not marked built.
+
+### 3.1 Auth
+
+- `POST /api/v1/auth/register` - register a user. Body: email, password, full name. Returns the user and a message that email verification is required.
+- `POST /api/v1/auth/login` - login. Body: email, password. Returns access token, refresh token, and user.
+- `POST /api/v1/auth/refresh` - refresh an access token. Body: refresh token. Returns a new access token and a new refresh token.
+- `POST /api/v1/auth/logout` - revoke the refresh token.
+- `POST /api/v1/auth/verify-email` - verify email with a token.
+- `POST /api/v1/auth/request-password-reset` - request a password reset email.
+- `POST /api/v1/auth/reset-password` - reset password with a token.
+- `GET /api/v1/auth/me` - current user and organizations.
+- `PATCH /api/v1/auth/me` - update the current user profile.
+
+### 3.2 Organizations and members
+
+- `POST /api/v1/organizations` - create an organization.
+- `GET /api/v1/organizations` - list organizations the user belongs to.
+- `GET /api/v1/organizations/{organization_id}` - get one organization.
+- `PATCH /api/v1/organizations/{organization_id}` - update an organization. Owner and admin only.
+- `GET /api/v1/organizations/{organization_id}/members` - list members.
+- `POST /api/v1/organizations/{organization_id}/members` - invite a member.
+- `PATCH /api/v1/organizations/{organization_id}/members/{user_id}` - change a member role.
+- `DELETE /api/v1/organizations/{organization_id}/members/{user_id}` - remove a member.
+
+### 3.3 Stores
+
+- `GET /api/v1/stores` - list connected stores for the organization.
+- `POST /api/v1/stores/connect/{provider}` - start OAuth for a provider. Returns the authorization URL.
+- `GET /api/v1/stores/callback/{provider}` - OAuth callback. Handled by the backend, not called directly by the frontend.
+- `GET /api/v1/stores/{store_id}` - get a store, with sync status and last synchronisation time.
+- `POST /api/v1/stores/{store_id}/sync` - queue a sync job. Returns a sync run id.
+- `GET /api/v1/stores/{store_id}/sync-runs` - list sync runs for a store.
+- `GET /api/v1/stores/{store_id}/diagnostics` - integration diagnostics: connection health, last sync, last error, rate limit state, capability list.
+- `DELETE /api/v1/stores/{store_id}` - disconnect a store. Revokes tokens and stops sync.
+
+### 3.4 Products
+
+- `GET /api/v1/products` - list products, with search and filters for category, store, supplier, and status.
+- `GET /api/v1/products/{product_id}` - get a product with variants, images, mappings, and history.
+- `POST /api/v1/products` - create a product manually.
+- `PATCH /api/v1/products/{product_id}` - update a product.
+- `GET /api/v1/products/{product_id}/research` - list research results for a product.
+- `POST /api/v1/products/{product_id}/watchlist` - add a product to the watchlist.
+- `DELETE /api/v1/products/{product_id}/watchlist` - remove a product from the watchlist.
+
+### 3.5 Product research
+
+- `POST /api/v1/research/runs` - start a research run. Body: category, filters, store id. Returns a run id.
+- `GET /api/v1/research/runs/{run_id}` - get a research run with its results.
+- `GET /api/v1/research/results` - list research results, ranked, with filters.
+- `GET /api/v1/research/results/{result_id}` - get one result with its explainable ranking, scores, sources, and missing data.
+
+### 3.6 Listings
+
+- `GET /api/v1/listings` - list listings, with filters for store, product, and status.
+- `GET /api/v1/listings/{listing_id}` - get a listing with its quality score.
+- `GET /api/v1/listings/{listing_id}/drafts` - list drafts for a listing.
+- `POST /api/v1/listings/{listing_id}/drafts` - create a draft, manually or from an agent run.
+- `GET /api/v1/listings/drafts/{draft_id}` - get a draft with before and after comparison.
+- `POST /api/v1/listings/drafts/{draft_id}/approve` - approve a draft.
+- `POST /api/v1/listings/drafts/{draft_id}/reject` - reject a draft with a reason.
+- `POST /api/v1/listings/drafts/{draft_id}/publish` - publish an approved draft through the marketplace API. Returns the publish result and verification status.
+
+### 3.7 Inventory
+
+- `GET /api/v1/inventory` - inventory dashboard data: levels, velocity, days of inventory, stockout risks, overstock.
+- `GET /api/v1/inventory/{product_id}` - inventory detail for a product, with movement history.
+- `GET /api/v1/inventory/alerts` - inventory alerts: stockout, overstock, discrepancy.
+- `POST /api/v1/inventory/reorder-recommendations` - request a reorder recommendation for a product or store.
+
+### 3.8 Profit
+
+- `POST /api/v1/profit/calculate` - calculate profit for a product, store, and supplier. Body: selling price, costs, fees, shipping, tax, advertising, return allowance. Returns gross profit, net contribution, margin, ROI, break even price, and the calculation audit trail.
+- `GET /api/v1/profit/calculations/{calculation_id}` - get a stored calculation with its inputs, assumptions, and formula.
+- `GET /api/v1/products/{product_id}/profit-history` - profit history for a product.
+- `POST /api/v1/profit/simulate` - simulate a pricing change with the same formulas.
+- `GET /api/v1/profit/compare` - compare suppliers on profit for a product.
+
+### 3.9 Suppliers
+
+- `GET /api/v1/suppliers` - list suppliers.
+- `POST /api/v1/suppliers` - create a supplier.
+- `GET /api/v1/suppliers/{supplier_id}` - get a supplier with catalog, price history, availability, and reliability score.
+- `PATCH /api/v1/suppliers/{supplier_id}` - update a supplier.
+- `POST /api/v1/suppliers/{supplier_id}/import` - import a CSV catalog, price, or availability file.
+- `GET /api/v1/suppliers/compare` - compare suppliers for a product.
+
+### 3.10 Orders
+
+- `GET /api/v1/orders` - list orders, with filters for store, status, and date.
+- `GET /api/v1/orders/{order_id}` - get an order with items, tracking, and exceptions.
+- `GET /api/v1/orders/exceptions` - list open order exceptions.
+- `GET /api/v1/orders/exceptions/{exception_id}` - get an exception with its resolution options.
+- `POST /api/v1/orders/exceptions/{exception_id}/resolve` - execute an approved resolution. Requires an approval id where approval is required.
+
+### 3.11 Customer support
+
+- `GET /api/v1/support/conversations` - list conversations, with filters for status and store.
+- `GET /api/v1/support/conversations/{conversation_id}` - get a conversation with message history.
+- `POST /api/v1/support/conversations/{conversation_id}/draft` - create a reply draft.
+- `POST /api/v1/support/conversations/{conversation_id}/send` - send an approved reply through the marketplace messaging API.
+- `POST /api/v1/support/conversations/{conversation_id}/escalate` - escalate a conversation to a seller.
+
+### 3.12 Agents
+
+- `GET /api/v1/agents` - list registered agents with their description and default permission.
+- `GET /api/v1/agents/{agent_name}` - get an agent with its configuration schema.
+- `GET /api/v1/agents/{agent_name}/config` - get the organization configuration for an agent.
+- `PATCH /api/v1/agents/{agent_name}/config` - update the organization configuration for an agent.
+- `POST /api/v1/agents/{agent_name}/runs` - start an agent run. Body: trigger, inputs. Returns a run id.
+- `GET /api/v1/agents/runs/{run_id}` - get a run with its steps, tool calls, token use, and status.
+- `GET /api/v1/agents/runs` - list runs, with filters for agent, status, and date.
+
+### 3.13 Decisions and approvals
+
+- `GET /api/v1/decisions` - list decisions, with filters for agent, status, and date.
+- `GET /api/v1/decisions/{decision_id}` - get a decision record with trigger, evidence, sources, analysis, recommendation, confidence, financial impact, risk, required permission, and verification result.
+- `GET /api/v1/approvals` - list approvals, with a filter for pending approvals.
+- `GET /api/v1/approvals/{approval_id}` - get an approval with its action payload.
+- `POST /api/v1/approvals/{approval_id}/approve` - approve an action.
+- `POST /api/v1/approvals/{approval_id}/reject` - reject an action with a reason.
+- `GET /api/v1/executions` - execution history, with filters for agent, action type, and status.
+
+### 3.14 Permissions
+
+- `GET /api/v1/permissions` - list permission settings for the organization.
+- `PATCH /api/v1/permissions` - update a permission setting. Owner and admin only.
+- `POST /api/v1/permissions/emergency-stop` - activate the emergency stop. Owner and admin only.
+- `POST /api/v1/permissions/emergency-stop/release` - release the emergency stop. Owner and admin only.
+
+### 3.15 Notifications
+
+- `GET /api/v1/notifications` - list notifications for the user.
+- `POST /api/v1/notifications/{notification_id}/read` - mark a notification as read.
+- `GET /api/v1/notifications/preferences` - get notification preferences.
+- `PATCH /api/v1/notifications/preferences` - update notification preferences.
+
+### 3.16 Billing and usage
+
+- `GET /api/v1/billing/plan` - current plan and limits.
+- `GET /api/v1/billing/usage` - usage for the current period, per metric.
+- `GET /api/v1/billing/invoices` - billing history.
+- `POST /api/v1/billing/subscribe` - start or change a subscription through Stripe.
+- `POST /api/v1/billing/cancel` - cancel a subscription.
+- `POST /api/v1/billing/webhook` - Stripe webhook endpoint. Verified by Stripe signature. Not called by the frontend.
+
+### 3.17 Dashboard
+
+- `GET /api/v1/dashboard/overview` - overview data: connected stores, orders monitored, products monitored, active agents, pending approvals, critical alerts, detected opportunities, estimated financial impact, recent agent executions, operational health. Every value comes from stored data. If there is no data, the value is zero or empty, not a sample value.
+
+## 4. Request and response examples
+
+Register:
+
+```http
+POST /api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "seller@example.com",
+  "password": "a-strong-password",
+  "full_name": "Example Seller"
+}
+```
+
+Response, `201`:
+
+```json
+{
+  "data": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "email": "seller@example.com",
+    "full_name": "Example Seller",
+    "email_verified": false
+  }
+}
+```
+
+Calculate profit:
+
+```http
+POST /api/v1/profit/calculate
+Authorization: Bearer <access_token>
+Content-Type: application/json
+Idempotency-Key: 00000000-0000-0000-0000-000000000000
+
+{
+  "product_id": "00000000-0000-0000-0000-000000000000",
+  "store_id": "00000000-0000-0000-0000-000000000000",
+  "selling_price_minor": 2999,
+  "currency_code": "USD",
+  "acquisition_cost_minor": 1200,
+  "marketplace_fee_minor": 390,
+  "payment_fee_minor": 90,
+  "shipping_cost_minor": 350,
+  "packaging_cost_minor": 50,
+  "return_allowance_minor": 60
+}
+```
+
+Response, `200`:
+
+```json
+{
+  "data": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "gross_profit_minor": 859,
+    "net_contribution_minor": 859,
+    "margin_percent": 28.6,
+    "formula_version": "1",
+    "inputs": {
+      "selling_price_minor": 2999,
+      "acquisition_cost_minor": 1200,
+      "marketplace_fee_minor": 390,
+      "payment_fee_minor": 90,
+      "shipping_cost_minor": 350,
+      "packaging_cost_minor": 50,
+      "return_allowance_minor": 60
+    }
+  }
+}
+```
+
+The numbers above are an example of the shape only. They are not a real product, a real price, or a real profit claim.
+
+## 5. What is not in v0.1
+
+No endpoint in this document exists in v0.1. The first endpoints are built in v0.2, starting with health checks and auth. Each endpoint is marked built only when its backend implementation, frontend integration where required, persistence, validation, authorization, error handling, and tests exist.
