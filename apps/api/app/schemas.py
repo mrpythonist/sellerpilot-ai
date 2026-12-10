@@ -529,3 +529,39 @@ class AutomationSettingsIn(BaseModel):
     enabled: bool | None = None
     auto_execute_limit_minor: int | None = Field(default=None, ge=0)
     notify_on_decision: bool | None = None
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 (v1.2, v1.2.1, v1.2.2): billing, notifications, reports, analytics
+# ---------------------------------------------------------------------------
+
+
+class SubscriptionCreateIn(BaseModel):
+    plan_name: str = Field(min_length=1, max_length=50)
+    payment_method: str | None = Field(default=None, max_length=100)
+
+
+class SubscriptionChangeIn(BaseModel):
+    plan_name: str = Field(min_length=1, max_length=50)
+
+
+class SubscriptionCancelIn(BaseModel):
+    at_period_end: bool = True
+
+
+class InvoicePayIn(BaseModel):
+    payment_method: str | None = Field(default=None, max_length=100)
+
+
+class NotificationPreferencesIn(BaseModel):
+    email_enabled: bool | None = None
+    in_app_enabled: bool | None = None
+    daily_summary: bool | None = None
+    weekly_report: bool | None = None
+    critical_alerts: bool | None = None
+    categories_json: dict | None = None
+
+
+class ReportGenerateIn(BaseModel):
+    report_type: str = Field(min_length=1, max_length=30)
+    days: int | None = Field(default=None, ge=1, le=365)

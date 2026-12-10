@@ -867,10 +867,19 @@ def start_agent_run(
     inputs: dict | None = None,
     correlation_id: str | None = None,
 ) -> AgentRun:
-    """Create a run row and execute it. Raises ValueError for unknown agents."""
+    """Create a run row and execute it. Raises ValueError for unknown agents.
+
+    The plan limit for agent executions is enforced before the run is
+    created: an organization at its monthly limit gets
+    PlanLimitExceeded instead of a run. Usage is recorded after the
+    run finishes, including the stub token count for the run.
+    """
+    from ..billing.service import enforce_limit, record_usage
+
     entry = get_agent(agent_name)
     if entry is None:
         raise ValueError(f"Agent {agent_name} is not registered.")
+    enforce_limit(db, org, "agent_executions")
     run = AgentRun(
         organization_id=org.id,
         agent_id=agent_name,
@@ -883,4 +892,7 @@ def start_agent_run(
     db.flush()
     engine = AgentEngine(db, org, run)
     engine.execute()
+    record_usage(db, org, "agent_executions", 1)
+    if run.tokens_used:
+        record_usage(db, org, "ai_tokens", run.tokens_used)
     return run

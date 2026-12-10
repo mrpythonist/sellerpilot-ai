@@ -1,7 +1,7 @@
 # SellerPilot AI Database
 
-Version: 0.9
-Status: Design, with the v0.2 to v0.9 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Migration 0002 adds the integration tables. Migration 0003 adds the product, profit, inventory, and supplier intelligence tables. Later tables are added by later migrations.
+Version: 1.2.2
+Status: Design, with the v0.2 to v1.2.2 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Migration 0002 adds the integration tables. Migration 0003 adds the product, profit, inventory, and supplier intelligence tables. Migration 0004 adds the agent tables. Migration 0005 adds the automation tables. Migration 0006 adds the subscription, billing, notification, and report tables. Later tables are added by later migrations.
 
 Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See ARCHITECTURE.md for the system design.
 
@@ -450,32 +450,52 @@ Built in v1.0 by migration 0004, which created the `permissions` and `emergency_
 
 `subscriptions`
 
-- `id`, `organization_id`, `plan_id`, `stripe_customer_id`, `stripe_subscription_id`, `status`, `current_period_start`, `current_period_end`, `cancelled_at`, `created_at`, `updated_at`.
-- Status values: `active`, `trialing`, `past_due`, `cancelled`, `unpaid`, `incomplete`.
+- `id`, `organization_id` unique, `plan_id`, `status`, `stripe_customer_id`, `stripe_subscription_id`, `provider_mode`, `currency_code`, `current_period_start`, `current_period_end`, `cancel_at_period_end`, `canceled_at`, `pending_plan_id`, `pending_plan_effective_at`, `created_at`, `updated_at`.
+- Status values: `trialing`, `active`, `past_due`, `canceled`, `incomplete`, `unpaid`.
+- `provider_mode` values: `stripe_test`, `stub`. An organization with no subscription row is treated as the starter plan. Upgrades apply at once; downgrades are scheduled in `pending_plan_id` for `pending_plan_effective_at`.
 
 `usage_records`
 
-- `id`, `organization_id`, `metric`, `quantity`, `period_start`, `period_end`, `created_at`.
-- Metric values: `stores`, `orders_processed`, `products_monitored`, `agent_executions`, `ai_tokens`, `workflow_executions`, `storage_mb`.
-- Purpose: usage metering per billing period.
+- `id`, `organization_id`, `metric`, `period` (YYYY-MM), `quantity`, `recorded_at`, `updated_at`.
+- Metric values: `stores`, `products_monitored`, `agent_executions`, `ai_tokens`, `workflow_executions`, `orders_processed`.
+- Purpose: auditable usage metering log, written at the point the usage happens. The usage dashboard and enforcement read live counts from the stored business tables as the source of truth.
 
 `invoices`
 
-- `id`, `organization_id`, `subscription_id`, `stripe_invoice_id`, `amount_minor`, `currency_code`, `status`, `issued_at`, `paid_at`, `created_at`.
-- Purpose: billing history. Invoices are read from Stripe, not invented.
+- `id`, `organization_id`, `subscription_id`, `number` unique per organization, `status`, `amount_due_minor`, `amount_paid_minor`, `currency_code`, `period_start`, `period_end`, `stripe_invoice_id`, `provider_mode`, `lines_json`, `due_at`, `paid_at`, `created_at`, `updated_at`.
+- Status values: `draft`, `open`, `paid`, `void`, `uncollectible`.
+- Purpose: billing history. With no plan prices set, an invoice totals zero minor units and is recorded paid for zero due; the lines still show the plan and the metered usage for the period.
 
-### 3.10 Notifications and research
+`payment_attempts`
+
+- `id`, `organization_id`, `invoice_id`, `subscription_id`, `status`, `provider`, `provider_mode`, `provider_ref`, `failure_code`, `failure_message`, `amount_minor`, `currency_code`, `payment_method`, `attempted_at`, `created_at`.
+- Status values: `succeeded`, `failed`, `pending`.
+- Purpose: every payment attempt is stored, successful or failed. Only a test payment method token is stored, never card details.
+
+### 3.10 Notifications and reports
 
 `notifications`
 
-- `id`, `organization_id`, `user_id`, `type`, `title`, `body`, `severity`, `read_at`, `created_at`.
-- Type values: `critical_alert`, `approval_requested`, `agent_completed`, `sync_failed`, `supplier_change`, `inventory_alert`, `order_exception`, `daily_summary`, `weekly_report`.
-- Severity values: `info`, `warning`, `critical`.
+- `id`, `organization_id`, `user_id` (null means the whole organization), `notification_type`, `severity`, `title`, `body`, `related_type`, `related_id`, `status`, `created_at`, `read_at`.
+- Type values: `decision_ready`, `approval_needed`, `payment_failed`, `subscription_changed`, `usage_limit_warning`, `usage_limit_exceeded`, `inventory_alert`, `supplier_price_change`, `competitor_price_change`, `order_exception`, `report_ready`, `agent_completed`, `automation_completed`, `system`.
+- Severity values: `info`, `warning`, `critical`. Status values: `unread`, `read`.
+
+`notification_deliveries`
+
+- `id`, `notification_id`, `channel`, `status`, `provider_ref`, `error_message`, `attempted_at`, `delivered_at`, `created_at`.
+- Channel values: `in_app`, `email`. Status values: `pending`, `delivered`, `failed`.
+- Purpose: delivery tracking. A delivery is marked delivered only when the channel actually accepted the message.
 
 `notification_preferences`
 
-- `id`, `organization_id`, `user_id`, `channel`, `type`, `enabled`, `created_at`, `updated_at`.
-- Channel values: `in_app`, `email`.
+- `id`, `organization_id`, `user_id`, `email_enabled`, `in_app_enabled`, `daily_summary`, `weekly_report`, `critical_alerts`, `categories_json`, `created_at`, `updated_at`.
+- One row per user per organization. `categories_json` maps a notification type to false to silence that type on email.
+
+`reports`
+
+- `id`, `organization_id`, `report_type`, `period_start`, `period_end`, `status`, `summary_json`, `generated_by`, `created_at`.
+- Type values: `daily_summary`, `weekly_report`, `profit`, `inventory`, `agent_activity`, `automation`. Status values: `generated`, `failed`.
+- Purpose: generated reports, computed from stored data only. CSV export is generated on demand from the same stored rows.
 
 `research_runs`
 
@@ -575,3 +595,5 @@ Migration 0003, built in v0.7 to v0.9, adds 17 tables: product_variants, product
 Migration 0004, built in v1.0 to v1.0.5, adds 19 tables: agents, agent_configs, agent_runs, agent_run_steps, agent_tool_calls, decisions, approvals, execution_history, permissions, emergency_stops, listing_drafts, listing_quality_scores, order_exceptions, customers, conversations, customer_messages, competitor_trackings, competitor_snapshots, and support_templates. It seeds the eight agents. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 4: 65 tables and row level security on the tenant tables after upgrade, 46 tables after downgrade to 0003, then back to 65 tables at head.
 
 Migration 0005, built in v1.1 to v1.1.2, adds 7 tables: automation_rules, automation_events, automation_settings, workflow_runs, workflow_steps, purchase_orders, and purchase_order_items. It seeds nothing. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 5: 72 tables and row level security on the five tenant tables after upgrade, 0 Phase 5 tables after downgrade to 0004, then back to 72 tables at head.
+
+Migration 0006, built in v1.2 to v1.2.2, adds 8 tables: subscriptions, invoices, payment_attempts, usage_records, notifications, notification_deliveries, notification_preferences, and reports. It seeds nothing: no prices and no Stripe price ids. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 6: 80 tables and row level security on the seven tenant tables after upgrade, 72 tables after downgrade to 0005, then back to 80 tables at head.

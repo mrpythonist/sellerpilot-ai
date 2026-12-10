@@ -31,6 +31,7 @@ from ..automation.inventory_ops import (
     receive_purchase_order,
 )
 from ..automation.listing_ops import create_rollback_draft, verify_listing_change
+from ..billing.service import PlanLimitExceeded
 from ..database import get_db
 from ..deps import get_current_user, get_organization, require_min_role
 from ..intelligence.profit import ProfitInputs, calculate_profit
@@ -246,6 +247,8 @@ def start_workflow(
         raise HTTPException(status_code=400, detail=f"Unknown workflow: {payload.workflow_name}.")
     try:
         run = run_workflow(db, org, payload.workflow_name, trigger=payload.trigger, inputs=payload.inputs, user=user)
+    except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()

@@ -49,5 +49,9 @@ celery_app.conf.update(
         "app.tasks.run_agent_run": {"queue": "agents"},
         "app.tasks.run_scheduled_research": {"queue": "agents"},
         "app.tasks.recompute_inventory_alerts": {"queue": "default"},
+        "app.tasks.send_daily_summary": {"queue": "reports"},
+        "app.tasks.send_weekly_report": {"queue": "reports"},
+        "app.tasks.generate_periodic_report": {"queue": "reports"},
+        "app.tasks.apply_pending_downgrades": {"queue": "default"},
     },
 )

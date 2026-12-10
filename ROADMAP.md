@@ -1,7 +1,7 @@
 # SellerPilot AI Roadmap
 
-Version: 0.9.0
-Date: 2026-12-10
+Version: 1.2.2
+Date: 2026-12-11
 
 Roadmap from v0.1 to v1.5, in order. Complete versions sequentially. Do not skip phases. Do not mark a version complete without evidence.
 
@@ -161,7 +161,7 @@ Scheduled listing analysis, listing quality monitoring, competitor price compari
 
 ### v1.2 - Subscription and Billing
 
-Status: not started.
+Status: complete locally, 2026-12-11, 18 of 18 items. Not pushed yet. Stripe test mode only with a stub provider when no key is configured; no prices set, so invoices total zero and no charge is recorded. Live test-mode verification BLOCKED: no Stripe test key exists (Aqib-only).
 
 Subscription architecture, Stripe integration, Starter, Growth, Professional, and Enterprise plans, subscription upgrades, downgrades, cancellation, payment failure handling, usage metering, agent execution limits, store limits, product monitoring limits, usage dashboard, billing history, invoices, subscription enforcement.
 
@@ -169,13 +169,13 @@ Acceptance: customers can purchase, manage and cancel subscriptions without manu
 
 ### v1.2.1 - Notification and Reporting System
 
-Status: not started.
+Status: complete locally, 2026-12-11, 10 of 10 items. Not pushed yet. Email goes through the dev outbox in development; no real mailer exists. Delivery tracking and notification history built as part of the system; report scheduling through Celery tasks with CSV export.
 
 In app notifications, email notifications, critical alerts, daily summaries, weekly reports, profit reports, inventory reports, agent activity reports, automation reports, notification preferences.
 
 ### v1.2.2 - Analytics Dashboard
 
-Status: not started.
+Status: complete locally, 2026-12-11, 10 of 10 items. Not pushed yet. All figures from stored data only; unavailable sections are marked as such, never invented.
 
 Store performance overview, product performance, profit analytics, inventory analytics, supplier analytics, competitor analytics, order exception analytics, customer support analytics, agent productivity, financial impact reporting.
 

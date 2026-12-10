@@ -95,6 +95,14 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         "workflow_steps",
         "purchase_orders",
         "purchase_order_items",
+        "subscriptions",
+        "invoices",
+        "payment_attempts",
+        "usage_records",
+        "notifications",
+        "notification_deliveries",
+        "notification_preferences",
+        "reports",
     ):
         assert expected in tables, f"missing table {expected}"
     with engine.connect() as conn:
@@ -124,6 +132,18 @@ def test_migration_upgrade_and_downgrade(tmp_path):
             "customer_support",
             "order_operations",
         }
+    command.downgrade(alembic_cfg, "0005")
+    inspector = inspect(engine)
+    remaining = set(inspector.get_table_names())
+    assert "subscriptions" not in remaining
+    assert "invoices" not in remaining
+    assert "payment_attempts" not in remaining
+    assert "usage_records" not in remaining
+    assert "notifications" not in remaining
+    assert "notification_deliveries" not in remaining
+    assert "notification_preferences" not in remaining
+    assert "reports" not in remaining
+    assert "workflow_runs" in remaining
     command.downgrade(alembic_cfg, "0003")
     inspector = inspect(engine)
     remaining = set(inspector.get_table_names())

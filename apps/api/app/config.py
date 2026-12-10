@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     aliexpress_ds_app_key: str = ""
     aliexpress_ds_app_secret: str = ""
 
+    # Stripe billing (v1.2). Test mode only: a live secret key is
+    # refused by the billing client. Plan prices and Stripe price ids
+    # are NOT set: no price is configured until Aqib supplies one, so
+    # subscriptions record the plan and limits only, with no charge.
+    # No real Stripe key exists in this repository.
+    stripe_secret_key: str = ""
+    stripe_publishable_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_mode: str = "test"
+
     # Email. In development with no SMTP host configured, mail is written to
     # a dev outbox file instead of being sent. No real email is ever sent
     # from the dev path, and no token is written to the application logs.

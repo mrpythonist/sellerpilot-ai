@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 1.1.2
+Version: 1.2.2
 Date: 2026-12-11
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 5 (v1.1, v1.1.1, and v1.1.2) complete locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 9262f9ee (Phase 4).
+Status: Phase 6 (v1.2, v1.2.1, and v1.2.2) complete locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 95dd72bb (Phase 5).
 
 ## What v0.1 was
 
@@ -288,6 +288,58 @@ Autonomous Listing Operations, 7 of 7 items:
 - Change verification: the listing is re-scored from stored data after the attempt, and the decision is marked unverified when the publish was not supported, matching the Phase 4 listing agent.
 - Rollback or recovery workflows where supported: no provider supports a rollback endpoint, so rollback is a new draft restoring the listing's current title and description, which must be approved and published like any other change. `POST /api/v1/automation/listings/drafts/{id}/rollback` creates it, and the limitation is stated in the response, the docs, and the decision record.
 
+## What is done in v1.2
+
+Subscription and Billing, 18 of 18 items:
+
+- Subscription architecture: one subscription row per organization (`subscriptions` table, migration 0006), with plan, status, Stripe customer and subscription ids, provider mode, current period, cancel at period end, and a scheduled downgrade (`pending_plan_id`, `pending_plan_effective_at`). An organization with no subscription row is treated as the starter plan. Upgrades apply at once; downgrades are scheduled for the end of the current period and applied by the Celery task `apply_pending_downgrades`. A read never persists the downgrade: the effective plan is computed, and the task persists it.
+- Stripe integration: stripe-python 17.1.0, test mode only. The client factory refuses a live secret key outright and refuses any non-test mode. With no key configured, a clearly marked stub provider records the same references locally (`stub_cus_...`, `stub_sub_...`, `stub_in_...`, `stub_pi_...`) and simulates the documented Stripe test card behaviour (`pm_card_chargeDeclined` fails with `card_declined`, other `pm_card_*` test methods succeed). No live Stripe call has been made: no test key exists, so live test-mode verification is BLOCKED until Aqib supplies one.
+- Starter, Growth, Professional, and Enterprise plans: the four plans seeded by migration 0001, defined by configurable limits only. No prices and no Stripe price ids exist, so a subscription records the plan and the limits only, and an invoice totals zero minor units. The real SDK subscription path raises when no Stripe price id is configured for a plan, instead of inventing a price.
+- Subscription upgrades, downgrades, cancellation, and reactivation: `POST /api/v1/billing/subscriptions`, `/change-plan`, `/cancel`, `/reactivate`, all audit logged, each change notified to the organization.
+- Payment failure handling: a declined test payment method returns 402, records a failed payment attempt with failure code and message, leaves the subscription `incomplete`, and sends a critical payment_failed notification. The Stripe webhook `invoice.payment_failed` moves the subscription to `past_due`, stores a failed attempt, and notifies. `customer.subscription.deleted` and `customer.subscription.updated` are also handled; unknown event types are ignored, not treated as errors.
+- Usage metering: `usage_records` rows per organization, metric, and month (stores, products_monitored, agent_executions, ai_tokens, workflow_executions, orders_processed), written at the point the usage happens. The usage dashboard and enforcement read live counts from the stored business tables as the source of truth. AI token counts come from the stub provider and are labelled as stub counts. Storage is reported unavailable: no per-organization storage accounting exists yet.
+- Agent execution limits, store limits, and product monitoring limits: enforced for real. Creating a store, creating a product, starting an agent run, and starting a workflow return 403 with "Plan limit reached" when the stored usage has reached the stored plan limit. The duplicate store check runs before the limit check, so a duplicate still returns 409. Order sync never drops synced data; an orders overage only creates a usage-limit notification.
+- Usage dashboard: `GET /api/v1/billing/usage` returns current month usage against the effective plan limits, with per-metric used, limit, unlimited, over, and available flags, plus the token source note.
+- Billing history: `GET /api/v1/billing/invoices` and `GET /api/v1/billing/payment-attempts`, plus `GET /api/v1/billing/invoices/{id}`.
+- Invoices: `POST /api/v1/billing/invoices/generate` builds an invoice for the current period from metered usage, with lines showing the plan and the usage per metric. Amount due is zero until a price is set, and the invoice is recorded paid for zero due. `POST /api/v1/billing/invoices/{id}/pay` attempts payment through the provider; a failed attempt returns 402 and moves the subscription to past_due.
+- Subscription enforcement: see the limits above. Every billing action is persistent, auditable, and tenant-isolated: subscription rows, invoices, payment attempts, usage records, and audit log rows, with row level security on the seven tenant tables in PostgreSQL.
+- Frontend `/billing` page: plans with limits and (unset) prices, current subscription with subscribe, change plan, cancel at period end, cancel now, and reactivate, usage table, invoices with generation, and payment attempts. Real stored data only.
+
+## What is done in v1.2.1
+
+Notification and Reporting System, 10 of 10 items:
+
+- In-app notifications: `notifications` table with type, severity, title, body, related record, and read state, plus `GET /api/v1/notifications` with unread count, mark read, and mark all read. Frontend `/notifications` page.
+- Email notifications: sent through the existing `send_mail` path, which in development writes to the dev outbox file. No real mailer exists and no real email is sent in development; production with the dev provider raises MailError, which is recorded as a failed delivery, not a delivered one.
+- Critical alerts: severity `critical` notifications (payment failures, usage limit breaches) go to email and in-app, with their own preference switch that defaults on.
+- Daily summaries and weekly reports: Celery tasks `send_daily_summary` and `send_weekly_report` build the report from stored data and notify only the members whose preferences enable that report. Beat wiring for the schedules is deployment, as in Phases 4 and 5.
+- Profit reports, inventory reports, agent activity reports, and automation reports: Celery task `generate_periodic_report` plus `POST /api/v1/reports/generate` for all six types. Every report is computed from stored data only; a section with no data is marked unavailable with a reason, never filled with invented figures. Profit reports reuse the stored deterministic profit calculations; automation reports reuse the stored Phase 5 decision financial impact values.
+- Report scheduling and exports: report scheduling is covered by the Celery report tasks above; CSV export is `GET /api/v1/reports/{id}/export.csv`, generated on demand from the same stored rows the report summarised.
+- Notification preferences: per-user, per-organization rows (`notification_preferences`) with email, in-app, daily summary, weekly report, critical alerts, and per-type email silencing, through `GET` and `PATCH /api/v1/notifications/preferences`.
+- Delivery tracking and notification history: `notification_deliveries` records one row per notification per channel, marked delivered only when the channel actually accepted the message (in-app row written, or email written to the dev outbox or accepted by SMTP). The notification list shows the delivery status for every notification.
+- Frontend `/reports` page: generate by type and days, list with summaries, CSV export download.
+
+## What is done in v1.2.2
+
+Analytics Dashboard, 10 of 10 items:
+
+- One endpoint, `GET /api/v1/analytics/overview?days=30`, returning ten sections, each with `available`, `reason`, and `data`. A section with no data is unavailable with a reason, never invented.
+- Store performance overview: per store orders, revenue in minor units, listings, status, last synced time, from stored stores, orders, and listings.
+- Product performance: top products by revenue from stored order items, with units sold and the latest stored net contribution per product.
+- Profit analytics: totals from stored profit calculations in the period (count, gross profit, net contribution).
+- Inventory analytics: levels, units on hand and available, stockouts, open alerts, open reorder recommendations.
+- Supplier analytics: per supplier reliability score, price changes in the period, latest availability.
+- Competitor analytics: per tracking snapshots, detected price changes from consecutive snapshots, lowest and highest stored prices.
+- Order exception analytics: counts by exception type and status.
+- Customer support analytics: conversations by status, messages by classification, escalated count.
+- Agent productivity: runs by agent and status, tokens used (stub source labelled), decisions, pending approvals.
+- Financial impact reporting: sum of stored decision `estimated_financial_impact_minor` where calculable, broken down by trigger, with the count of decisions whose impact was not calculable. No invented totals.
+- Frontend `/analytics` page: period selector, total financial impact, and all ten sections with their unavailable reasons.
+
+## Decisions settled in Phase 6
+
+- Stripe test-mode billing: test mode only with live keys refused, stub provider when no key is configured, no prices and no Stripe price ids until Aqib supplies them, invoices of zero until a price exists, upgrades at once with downgrades scheduled, real enforcement with 403 at the limit, order sync never drops data. See docs/decisions/0010-stripe-test-mode-billing.md.
+
 ## Decisions settled in Phase 5
 
 - Automation and decision engine: workflows delegate through the Phase 4 engine with a shared correlation id; the shared decision engine stores financial impact calculated by the caller with the deterministic profit module and never invents it; rules only start workflows; events are deduped; a supplier switch changes our own stored mappings; a decision that needs no action still gets a verified execution history row; workflow approvals are separate from agent-run approvals; the auto-execute limit defaults to zero. See docs/decisions/0009-automation-decision-engine.md.
@@ -315,6 +367,18 @@ Autonomous Listing Operations, 7 of 7 items:
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 6
+
+- Backend test suite: 29 new tests in `tests/test_phase6.py`, all passing against SQLite. They cover the plans list (no prices), the starter default for an organization with no subscription, subscribe with `pm_card_visa` (stub ids, notification recorded), declined card returning 402 with an incomplete subscription, a failed payment attempt, and a critical notification, upgrade at once, downgrade scheduled for period end, cancel at period end and reactivate, cancel immediately, the usage dashboard with real counts (stores 1 of 1 over, products 1 of 100, storage unavailable), store limit 403, product limit 403, agent execution limit 403 (limit set to 0), workflow execution limit 403 (limit set to 0), zero invoice generation (`INV-YYYY-0001`, amount 0, paid, stub), the Stripe webhook `invoice.payment_failed` moving the subscription to past_due with a failed attempt and notification, an unknown webhook event ignored, a live key refused, the real SDK client raising "No Stripe price id is configured" with no network call, an end to end billing flow (subscribe, create a store, hit the store limit, generate an invoice, cancel), tenant isolation 404s, notifications list, mark read, and preferences, email off suppressing email delivery, all six report types generated (profit unavailable with a reason when no data exists), CSV export, the daily summary Celery task through `.apply()` (report plus 1 notification), the weekly task respecting the preference (0 notifications), delivery never faked (the outbox contains the subscription email; 0 pending deliveries), analytics for an empty organization (all 10 sections unavailable with reasons), and analytics with real stored data (store revenue 10000, product units 2, revenue 20000, net 3200, profit gross 3900, net 3200, matching the hand-computed Phase 3 example, agent productivity with stub tokens labelled).
+- Alembic migration 0006: upgrade from 0003 to 0004 to 0005 to 0006 and downgrade to 0005 and back, run against a live PostgreSQL 16 database (`sellerpilot_test` on localhost). After upgrade: 80 tables, revision 0006, 4 plans, all 8 Phase 6 tables present, row level security enabled with the `tenant_isolation` policy on all 7 tenant tables. Downgrade to 0005 left 72 tables, then upgrade back to head returned to 80 tables at revision 0006. The SQLite migration test in the suite covers the same upgrade and downgrade path and the 8 new table names.
+- Full clean run after the final store-check reorder fix: backend pytest 164 passed, 0 failed, in 415.74s against SQLite (test file database per session), including the 29 Phase 6 tests. The run before the fix was 163 passed, 1 failed (the duplicate store test, fixed by checking the duplicate before the plan limit so a duplicate still returns 409); the two affected files were rerun at 36 passed before this final full run.
+- Frontend typecheck passed with no errors, ESLint passed with no warnings or errors, and the production build passed with 23 static pages, including the new /analytics, /billing, /notifications, and /reports pages.
+- Ruff: check and format both pass on the backend (app and tests), including the new billing package, notification, report, and analytics modules, routers, migration, and Phase 6 tests. No TODOs, placeholders, or em dashes in the new files.
+- pip-audit: 6 known vulnerabilities, all the same pre-existing langgraph-stack advisories from Phase 4 (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240). stripe 17.1.0 has no advisory.
+- Six real bugs were found by the new tests and fixed during verification: `write_audit` takes `details=`, not `details_json=`; the `PaymentAttempt` model had a provider mode check constraint but no `provider_mode` column; naive versus aware datetime comparison on SQLite in `get_plan_for_org` and `apply_pending_plan` (fixed with `as_aware`); the financial impact unavailable branch returned fewer keys than the available branch; the store limit check ran before the duplicate check, turning a duplicate into a 403; and the Phase 6 tests shared one email address and collided on the session-scoped test database (now unique per test).
+- Live Stripe test-mode verification is BLOCKED: no Stripe test key exists, so no live Stripe API call was made. The real SDK path is verified only to the point of refusing live keys and raising on a missing price id, without network.
+- Docker is not installed on the VM, so no Docker build or Compose run was attempted.
 
 ## Verification actually run in Phase 5
 
@@ -392,12 +456,18 @@ Autonomous Listing Operations, 7 of 7 items:
 - Customer message synchronization is not built (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data. Publishing a listing draft and sending a customer message are also not supported by any adapter yet; approved attempts are recorded as not supported.
 - No adapter contacts a supplier (v1.1.1): an ordered purchase order is a record inside SellerPilot, and the seller sends the order outside the system. No adapter supports price updates either, so an approved price change is recorded as not supported.
 - Rollback is a restoring draft only (v1.1.2): no provider supports a rollback endpoint.
+- No Stripe test key exists (v1.2): no live Stripe API call has been made, so live test-mode verification is BLOCKED until Aqib supplies a test key. Live keys are refused by design. Plan prices are not set, so invoices total zero minor units and no charge is ever recorded, and the real SDK subscription path raises until a Stripe price id is configured. These are Aqib-only.
+- No real mailer exists (v1.2.1): email notifications use the dev outbox file in development; no real email was sent.
+- Per-organization storage accounting is not implemented (v1.2): storage usage is reported unavailable, not guessed. AI token counts are stub counts; no live model call has been made.
+- Report scheduling and pending downgrade application need Celery Beat wiring in deployment (v1.2, v1.2.1): the tasks are defined and tested through `.apply()`, but no Beat schedule exists in this repository.
 
 ## Next version
 
-v1.2, SaaS Business Engine. Planned work: plans and pricing, Stripe billing, usage metering, and the customer-facing business features in ROADMAP.md. See ROADMAP.md.
+v1.3, Closed Beta. Planned work: invite-only closed beta, real sellers, pilot feedback, and the launch items in ROADMAP.md. See ROADMAP.md.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
+
+Phase 6 is complete: v1.2 18 of 18, v1.2.1 10 of 10, v1.2.2 10 of 10, all with evidence above. No Phase 6 item is left unticked.
 
 Phase 5 is complete: v1.1 16 of 16, v1.1.1 8 of 8, v1.1.2 7 of 7, all with evidence above. No Phase 5 item is left unticked.
 

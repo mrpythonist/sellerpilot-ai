@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from sqlalchemy.orm import Session
 
 from ..audit import write_audit
+from ..billing.service import PlanLimitExceeded, enforce_limit, record_usage
 from ..database import get_db
 from ..deps import client_ip, get_organization, require_min_role
 from ..integrations.csv_import import import_product_csv
@@ -197,6 +198,10 @@ def create_product(
     _check_gtin(payload)
     sku = normalize_sku(payload.sku)
     _check_sku_unique(db, org, sku)
+    try:
+        enforce_limit(db, org, "products_monitored")
+    except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     product = Product(
         organization_id=org.id,
         sku=sku,
@@ -212,6 +217,7 @@ def create_product(
     )
     db.add(product)
     db.flush()
+    record_usage(db, org, "products_monitored", 1)
     record_change(
         db,
         organization_id=org.id,

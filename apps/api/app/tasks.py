@@ -298,3 +298,181 @@ def process_automation_event_task(self, organization_id: str, event_id: str):
     except Exception as exc:
         logger.error("automation event processing failed", extra={"event_id": event_id})
         raise self.retry(exc=exc)
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 (v1.2, v1.2.1): scheduled reports and pending downgrades
+# ---------------------------------------------------------------------------
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="reports")
+def send_daily_summary(self, organization_id: str):
+    """Build the daily summary report and notify members (v1.2.1).
+
+    Only members with the daily summary preference enabled are
+    emailed. Beat wiring for the daily schedule is a deployment
+    concern, as in Phases 4 and 5.
+    """
+    import uuid
+
+    from .models import Organization, OrganizationMembership, User
+    from .notifications import get_or_create_preferences, notify
+    from .reports import build_report
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("daily summary has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        report = build_report(db, org, "daily_summary", days=1, generated_by="system")
+        db.commit()
+        members = (
+            db.query(User)
+            .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+            .filter(OrganizationMembership.organization_id == org.id)
+            .all()
+        )
+        notified = 0
+        for member in members:
+            prefs = get_or_create_preferences(db, org, member)
+            if not prefs.daily_summary:
+                continue
+            notify(
+                db,
+                org,
+                notification_type="report_ready",
+                severity="info",
+                title="Your daily summary is ready",
+                body="The daily summary report for your stores, agents, and orders is ready.",
+                user_id=member.id,
+                related_type="report",
+                related_id=str(report.id),
+            )
+            notified += 1
+        db.commit()
+        return {"status": "generated", "report_id": str(report.id), "notified": notified}
+    except Exception as exc:
+        logger.error("daily summary failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="reports")
+def send_weekly_report(self, organization_id: str):
+    """Build the weekly report and notify members (v1.2.1)."""
+    import uuid
+
+    from .models import Organization, OrganizationMembership, User
+    from .notifications import get_or_create_preferences, notify
+    from .reports import build_report
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("weekly report has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        report = build_report(db, org, "weekly_report", days=7, generated_by="system")
+        db.commit()
+        members = (
+            db.query(User)
+            .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+            .filter(OrganizationMembership.organization_id == org.id)
+            .all()
+        )
+        notified = 0
+        for member in members:
+            prefs = get_or_create_preferences(db, org, member)
+            if not prefs.weekly_report:
+                continue
+            notify(
+                db,
+                org,
+                notification_type="report_ready",
+                severity="info",
+                title="Your weekly report is ready",
+                body="The weekly report for your stores, agents, profit, and automation is ready.",
+                user_id=member.id,
+                related_type="report",
+                related_id=str(report.id),
+            )
+            notified += 1
+        db.commit()
+        return {"status": "generated", "report_id": str(report.id), "notified": notified}
+    except Exception as exc:
+        logger.error("weekly report failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="reports")
+def generate_periodic_report(self, organization_id: str, report_type: str):
+    """Build one report type and notify the organization (v1.2.1).
+
+    report_type is one of profit, inventory, agent_activity,
+    automation. The report is computed from stored data only.
+    """
+    import uuid
+
+    from .models import Organization
+    from .notifications import notify
+    from .reports import build_report
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("periodic report has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        report = build_report(db, org, report_type, days=30, generated_by="system")
+        db.commit()
+        notify(
+            db,
+            org,
+            notification_type="report_ready",
+            severity="info",
+            title=f"Your {report_type.replace('_', ' ')} report is ready",
+            body=f"The {report_type.replace('_', ' ')} report was generated from your stored data.",
+            related_type="report",
+            related_id=str(report.id),
+        )
+        db.commit()
+        return {"status": "generated", "report_id": str(report.id), "report_type": report_type}
+    except Exception as exc:
+        logger.error("periodic report failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="default")
+def apply_pending_downgrades(self):
+    """Move scheduled plan downgrades into effect (v1.2).
+
+    Downgrades are scheduled for the end of the current period by
+    change_plan; this task applies the ones whose time has come.
+    Beat wiring for the schedule is a deployment concern.
+    """
+    from datetime import datetime, timezone
+
+    from .billing.service import apply_pending_plan
+    from .models import Subscription
+
+    db = SessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        pending = (
+            db.query(Subscription)
+            .filter(
+                Subscription.pending_plan_id.isnot(None),
+                Subscription.pending_plan_effective_at.isnot(None),
+                Subscription.pending_plan_effective_at <= now,
+            )
+            .all()
+        )
+        applied = 0
+        for subscription in pending:
+            if apply_pending_plan(db, subscription):
+                applied += 1
+        db.commit()
+        return {"status": "ok", "applied": applied}
+    except Exception as exc:
+        logger.error("pending downgrades failed")
+        raise self.retry(exc=exc)

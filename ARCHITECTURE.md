@@ -60,7 +60,7 @@ The MVP is complete at v1.1.2. It includes:
 - v1.0.1 to v1.0.5: Product Research, Competitor Intelligence, Listing Optimization, Customer Support, and Order Operations agents as working agents with approval workflows.
 - v1.1 to v1.1.2: automation and decision engine with multi-agent workflows, a business rule engine, purchase orders with approval based ordering, and autonomous listing operations.
 
-Post MVP work is v1.2 billing and reporting, v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise.
+Post MVP work is v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise. v1.2 billing and reporting is built in Phase 6: Stripe test mode only with a stub provider when no key is configured, plans as configurable limits only, and no prices set yet.
 
 Amazon, supplier live APIs, advanced forecasting, beta, and launch are not MVP. They are later versions, and their acceptance depends on real accounts and real sellers, which are Aqib only.
 
@@ -683,7 +683,7 @@ Usage tracked per organization:
 
 Enforcement: when a limit is reached, the platform stops the metered action, tells the seller which limit was reached, and offers an upgrade path. It does not silently degrade data or invent usage.
 
-Pricing: no prices are set in v0.1. Prices will be set before v1.2, based on costs and pilot feedback, and will be recorded in the billing documentation. No price is invented in this document.
+Pricing: no prices are set in v0.1, and none were set in v1.2 either: plan prices are deferred by design until Aqib supplies them, based on costs and pilot feedback, and will be recorded in the billing documentation. No price is invented in this document. See docs/decisions/0010-stripe-test-mode-billing.md.
 
 AI cost control: budgets, quotas, and model routing through LiteLLM. Per organization token budgets, per run token limits, and alerts when usage approaches a budget. A run that would exceed its budget stops and records that reason.
 
@@ -752,7 +752,7 @@ Decisions settled in v0.2:
 
 - Celery over Dramatiq, see docs/decisions/0001-celery-vs-dramatiq.md.
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
-- Plan prices are not set in Phase 1. Plans are configurable limits only, with no prices and no Stripe price ids until v1.2.
+- Plan prices are not set in Phase 1, and were not set in v1.2 either. Plans are configurable limits only, with no prices and no Stripe price ids until Aqib supplies them, see docs/decisions/0010-stripe-test-mode-billing.md.
 
 Open questions to settle in later versions:
 
@@ -760,7 +760,7 @@ Open questions to settle in later versions:
 - v0.5 and v0.6: exact marketplace endpoints and fields, verified against test accounts.
 - v0.5 and v0.6: exact marketplace endpoints and fields, verified against test accounts.
 - v0.6: AliExpress feasibility and permitted access.
-- v1.2: plan prices, Stripe product and price ids, and billing email templates.
+- v1.2 follow up: plan prices, Stripe product and price ids, and billing email templates. v1.2 built the billing engine without prices; setting them is Aqib only.
 - v1.3: beta seller recruitment criteria and support process.
 - v1.3.1: production host, domain, and legal review.
 

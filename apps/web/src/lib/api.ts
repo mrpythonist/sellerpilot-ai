@@ -621,6 +621,148 @@ async function uploadCsv<T>(path: string, importType: string, file: File, extra:
   return body.data as T;
 }
 
+export type Plan = {
+  id: string;
+  name: string;
+  description: string;
+  limits: Record<string, number>;
+  price_minor: number | null;
+  currency_code: string | null;
+  stripe_price_id: string | null;
+};
+
+export type SubscriptionInfo = {
+  subscription: {
+    id: string;
+    plan: string;
+    status: string;
+    provider_mode: string;
+    stripe_customer_id: string | null;
+    stripe_subscription_id: string | null;
+    currency_code: string;
+    current_period_start: string | null;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean;
+    canceled_at: string | null;
+    pending_plan: string | null;
+    pending_plan_effective_at: string | null;
+    created_at: string;
+  } | null;
+  plan: Plan;
+  note: string | null;
+};
+
+export type UsageMetrics = {
+  organization_id: string;
+  plan: string;
+  subscription_status: string;
+  subscription_provider_mode: string | null;
+  period: string;
+  period_start: string;
+  period_end: string;
+  token_source: string;
+  token_note: string;
+  metrics: Record<
+    string,
+    { used: number | null; limit: number | null; unlimited: boolean; over: boolean; available: boolean; reason: string | null }
+  >;
+};
+
+export type Invoice = {
+  id: string;
+  number: string;
+  subscription_id: string | null;
+  status: string;
+  amount_due_minor: number;
+  amount_paid_minor: number;
+  currency_code: string;
+  period_start: string | null;
+  period_end: string | null;
+  stripe_invoice_id: string | null;
+  provider_mode: string;
+  lines: { description: string; amount_minor: number; used?: number; limit?: number | null; note?: string }[];
+  due_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export type PaymentAttempt = {
+  id: string;
+  invoice_id: string | null;
+  subscription_id: string | null;
+  status: string;
+  provider: string;
+  provider_ref: string | null;
+  failure_code: string | null;
+  failure_message: string | null;
+  amount_minor: number;
+  currency_code: string;
+  payment_method: string | null;
+  attempted_at: string;
+};
+
+export type AppNotification = {
+  id: string;
+  notification_type: string;
+  severity: string;
+  title: string;
+  body: string;
+  related_type: string | null;
+  related_id: string | null;
+  status: string;
+  created_at: string;
+  read_at: string | null;
+  deliveries: { channel: string; status: string; provider_ref: string | null; error_message: string | null; attempted_at: string; delivered_at: string | null }[];
+};
+
+export type NotificationPreferences = {
+  email_enabled: boolean;
+  in_app_enabled: boolean;
+  daily_summary: boolean;
+  weekly_report: boolean;
+  critical_alerts: boolean;
+  categories: Record<string, boolean>;
+};
+
+export type ReportItem = {
+  id: string;
+  report_type: string;
+  period_start: string | null;
+  period_end: string | null;
+  status: string;
+  summary: Record<string, unknown>;
+  generated_by: string;
+  created_at: string;
+};
+
+export type AnalyticsSection = {
+  available: boolean;
+  reason: string | null;
+  data: Record<string, unknown>;
+};
+
+export type AnalyticsOverview = {
+  organization_id: string;
+  period_days: number;
+  period_start: string;
+  period_end: string;
+  store_performance: AnalyticsSection;
+  product_performance: AnalyticsSection;
+  profit_analytics: AnalyticsSection;
+  inventory_analytics: AnalyticsSection;
+  supplier_analytics: AnalyticsSection;
+  competitor_analytics: AnalyticsSection;
+  order_exception_analytics: AnalyticsSection;
+  customer_support_analytics: AnalyticsSection;
+  agent_productivity: AnalyticsSection;
+  financial_impact: AnalyticsSection;
+};
+
+export function formatMinor(minor: number | null | undefined, currencyCode = "USD"): string {
+  if (minor === null || minor === undefined) return "Unavailable";
+  return `${(minor / 100).toFixed(2)} ${currencyCode}`;
+}
+
 export const api = {
   register: (email: string, password: string, full_name: string) =>
     request<{ id: string }>("/api/v1/auth/register", {
@@ -977,6 +1119,76 @@ export const api = {
     request<{ active: boolean }>(`/api/v1/permissions/emergency-stop/release?organization_id=${organizationId}`, {
       method: "POST",
     }),
+  listPlans: (organizationId: string) =>
+    request<Plan[]>(`/api/v1/billing/plans?organization_id=${organizationId}`),
+  getSubscription: (organizationId: string) =>
+    request<SubscriptionInfo>(`/api/v1/billing/subscription?organization_id=${organizationId}`),
+  subscribe: (organizationId: string, planName: string, paymentMethod = "pm_card_visa") =>
+    request<SubscriptionInfo>(`/api/v1/billing/subscriptions?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ plan_name: planName, payment_method: paymentMethod }),
+    }),
+  changePlan: (organizationId: string, planName: string) =>
+    request<SubscriptionInfo>(`/api/v1/billing/subscriptions/change-plan?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ plan_name: planName }),
+    }),
+  cancelSubscription: (organizationId: string, atPeriodEnd = true) =>
+    request<SubscriptionInfo>(`/api/v1/billing/subscriptions/cancel?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ at_period_end: atPeriodEnd }),
+    }),
+  reactivateSubscription: (organizationId: string) =>
+    request<SubscriptionInfo>(`/api/v1/billing/subscriptions/reactivate?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  getUsage: (organizationId: string) =>
+    request<UsageMetrics>(`/api/v1/billing/usage?organization_id=${organizationId}`),
+  listInvoices: (organizationId: string) =>
+    request<Invoice[]>(`/api/v1/billing/invoices?organization_id=${organizationId}`),
+  generateInvoice: (organizationId: string) =>
+    request<Invoice>(`/api/v1/billing/invoices/generate?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  listPaymentAttempts: (organizationId: string) =>
+    request<PaymentAttempt[]>(`/api/v1/billing/payment-attempts?organization_id=${organizationId}`),
+  listNotifications: (organizationId: string, unreadOnly = false) =>
+    requestFull<{ data: AppNotification[]; unread_count: number }>(
+      `/api/v1/notifications?organization_id=${organizationId}${unreadOnly ? "&unread_only=true" : ""}`,
+    ),
+  markNotificationRead: (organizationId: string, notificationId: string) =>
+    request<AppNotification>(`/api/v1/notifications/${notificationId}/read?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  markAllNotificationsRead: (organizationId: string) =>
+    request<{ marked_read: number }>(`/api/v1/notifications/read-all?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  getNotificationPreferences: (organizationId: string) =>
+    request<NotificationPreferences>(`/api/v1/notifications/preferences?organization_id=${organizationId}`),
+  updateNotificationPreferences: (organizationId: string, updates: Partial<NotificationPreferences>) =>
+    request<NotificationPreferences>(`/api/v1/notifications/preferences?organization_id=${organizationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+  listReports: (organizationId: string) =>
+    request<ReportItem[]>(`/api/v1/reports?organization_id=${organizationId}`),
+  generateReport: (organizationId: string, reportType: string, days?: number) =>
+    request<ReportItem>(`/api/v1/reports/generate?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ report_type: reportType, days }),
+    }),
+  getAnalyticsOverview: (organizationId: string, days = 30) =>
+    request<AnalyticsOverview>(`/api/v1/analytics/overview?organization_id=${organizationId}&days=${days}`),
+  exportReportCsv: async (organizationId: string, reportId: string) => {
+    const token = getToken();
+    const response = await fetch(
+      `${API_URL}/api/v1/reports/${reportId}/export.csv?organization_id=${organizationId}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!response.ok) throw new Error(`Export failed with status ${response.status}`);
+    return response.text();
+  },
   health: async () => {
     const response = await fetch(`${API_URL}/health`);
     return response.json();

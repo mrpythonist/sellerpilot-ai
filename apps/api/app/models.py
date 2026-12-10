@@ -1709,3 +1709,316 @@ class PurchaseOrderItem(Base):
     unit_cost_minor: Mapped[int] = mapped_column(nullable=False)
     total_minor: Mapped[int] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 (v1.2): subscriptions, billing, usage metering
+# ---------------------------------------------------------------------------
+#
+# Plan prices are NOT set. Plans are configurable limits only, as
+# seeded by migration 0001, with no prices and no Stripe price ids
+# until Aqib supplies them. A subscription therefore records the plan
+# and the provider references, and an invoice totals zero minor units
+# until a price exists. No live Stripe key is accepted anywhere in
+# this version: the billing client refuses live keys, and with no key
+# configured it uses a clearly marked stub provider. See
+# docs/decisions/0010-stripe-test-mode-billing.md.
+
+SUBSCRIPTION_STATUSES = ("trialing", "active", "past_due", "canceled", "incomplete", "unpaid")
+PROVIDER_MODES = ("stripe_test", "stub")
+USAGE_METRICS = (
+    "stores",
+    "products_monitored",
+    "agent_executions",
+    "ai_tokens",
+    "workflow_executions",
+    "orders_processed",
+)
+
+
+class Subscription(Base):
+    """One subscription for one organization (v1.2).
+
+    An organization has at most one subscription row. An organization
+    with no subscription row is treated as the starter plan for
+    enforcement, with the starter limits from the plans table. A
+    downgrade is scheduled, not immediate: pending_plan_id and
+    pending_plan_effective_at hold the plan that takes effect at the
+    end of the current period. An upgrade changes the plan at once.
+    """
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_subscription_org"),
+        CheckConstraint(
+            "status IN ('trialing', 'active', 'past_due', 'canceled', 'incomplete', 'unpaid')",
+            name="ck_subscription_status",
+        ),
+        CheckConstraint("provider_mode IN ('stripe_test', 'stub')", name="ck_subscription_provider_mode"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    plan_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("plans.id"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    provider_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="stub")
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    current_period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_plan_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("plans.id"), nullable=True)
+    pending_plan_effective_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Invoice(Base):
+    """One invoice for one organization (v1.2).
+
+    Money is integer minor units. With no plan prices set, an invoice
+    totals zero and is recorded paid for zero due; the lines still
+    show the plan and the metered usage for the period, so the record
+    is auditable. A real charge is never recorded without a price.
+    """
+
+    __tablename__ = "invoices"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "number", name="uq_invoice_org_number"),
+        CheckConstraint("status IN ('draft', 'open', 'paid', 'void', 'uncollectible')", name="ck_invoice_status"),
+        CheckConstraint("provider_mode IN ('stripe_test', 'stub')", name="ck_invoice_provider_mode"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("subscriptions.id"), nullable=True, index=True
+    )
+    number: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    amount_due_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    amount_paid_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stripe_invoice_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    provider_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="stub")
+    lines_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class PaymentAttempt(Base):
+    """One payment attempt against an invoice or subscription (v1.2).
+
+    Every attempt is stored, successful or failed, with the provider
+    reference and the failure code and message when it failed. Only
+    a test payment method token is ever stored here, never card
+    details. A failed attempt moves the subscription to past_due.
+    """
+
+    __tablename__ = "payment_attempts"
+    __table_args__ = (
+        CheckConstraint("status IN ('succeeded', 'failed', 'pending')", name="ck_payment_attempt_status"),
+        CheckConstraint("provider_mode IN ('stripe_test', 'stub')", name="ck_payment_attempt_provider_mode"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("invoices.id"), nullable=True, index=True)
+    subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("subscriptions.id"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    provider: Mapped[str] = mapped_column(String(30), nullable=False, default="stripe_stub")
+    provider_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="stub")
+    provider_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    failure_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    amount_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    payment_method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class UsageRecord(Base):
+    """Metered usage for one organization, metric, and month (v1.2).
+
+    Period is YYYY-MM. Rows are the auditable metering log, written
+    by record_usage at the point the usage happens. The usage
+    dashboard and enforcement read live counts from the stored
+    business tables as the source of truth and use these rows as the
+    recorded meter; a mismatch between the two is visible, not hidden.
+    """
+
+    __tablename__ = "usage_records"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "metric", "period", name="uq_usage_org_metric_period"),
+        CheckConstraint(
+            "metric IN ('stores', 'products_monitored', 'agent_executions', 'ai_tokens', "
+            "'workflow_executions', 'orders_processed')",
+            name="ck_usage_metric",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    period: Mapped[str] = mapped_column(String(7), nullable=False)
+    quantity: Mapped[int] = mapped_column(nullable=False, default=0)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 (v1.2.1): notifications and reports
+# ---------------------------------------------------------------------------
+
+NOTIFICATION_TYPES = (
+    "decision_ready",
+    "approval_needed",
+    "payment_failed",
+    "subscription_changed",
+    "usage_limit_warning",
+    "usage_limit_exceeded",
+    "inventory_alert",
+    "supplier_price_change",
+    "competitor_price_change",
+    "order_exception",
+    "report_ready",
+    "agent_completed",
+    "automation_completed",
+    "system",
+)
+NOTIFICATION_SEVERITIES = ("info", "warning", "critical")
+REPORT_TYPES = ("daily_summary", "weekly_report", "profit", "inventory", "agent_activity", "automation")
+
+
+class Notification(Base):
+    """One in-app notification for an organization (v1.2.1).
+
+    user_id null means the notification is for the whole organization.
+    Delivery is tracked separately in notification_deliveries: a
+    notification is never marked delivered unless its channel actually
+    received it.
+    """
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "notification_type IN ('decision_ready', 'approval_needed', 'payment_failed', "
+            "'subscription_changed', 'usage_limit_warning', 'usage_limit_exceeded', "
+            "'inventory_alert', 'supplier_price_change', 'competitor_price_change', "
+            "'order_exception', 'report_ready', 'agent_completed', 'automation_completed', 'system')",
+            name="ck_notification_type",
+        ),
+        CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_notification_severity"),
+        CheckConstraint("status IN ('unread', 'read')", name="ck_notification_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True, index=True)
+    notification_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="info")
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    related_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    related_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="unread")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotificationDelivery(Base):
+    """One delivery attempt for one notification on one channel (v1.2.1).
+
+    Scoped through its notification, so it carries no organization id
+    of its own. Status is delivered only when the channel actually
+    accepted the message: an in-app row written, or an email written
+    to the dev outbox or accepted by SMTP. A failed attempt keeps its
+    error message.
+    """
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        CheckConstraint("channel IN ('in_app', 'email')", name="ck_notification_delivery_channel"),
+        CheckConstraint("status IN ('pending', 'delivered', 'failed')", name="ck_notification_delivery_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    notification_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("notifications.id"), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    provider_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class NotificationPreference(Base):
+    """Per-user notification preferences inside one organization (v1.2.1).
+
+    categories_json maps a notification type to false to silence that
+    type on email; critical alerts have their own switch and default
+    on. In-app notifications are not silenced by email preferences.
+    """
+
+    __tablename__ = "notification_preferences"
+    __table_args__ = (UniqueConstraint("organization_id", "user_id", name="uq_notification_pref_org_user"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False, index=True)
+    email_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    in_app_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    daily_summary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    weekly_report: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    critical_alerts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    categories_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Report(Base):
+    """One generated report for an organization (v1.2.1).
+
+    The summary is stored as JSON computed from stored data only.
+    A report type with no underlying data still generates, with an
+    explicit unavailable note in the summary, never invented figures.
+    CSV export is generated on demand from the same stored data.
+    """
+
+    __tablename__ = "reports"
+    __table_args__ = (
+        CheckConstraint(
+            "report_type IN ('daily_summary', 'weekly_report', 'profit', 'inventory', "
+            "'agent_activity', 'automation')",
+            name="ck_report_type",
+        ),
+        CheckConstraint("status IN ('generated', 'failed')", name="ck_report_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    report_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="generated")
+    summary_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    generated_by: Mapped[str] = mapped_column(String(30), nullable=False, default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)

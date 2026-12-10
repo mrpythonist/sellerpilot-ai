@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..audit import write_audit
+from ..billing.service import PlanLimitExceeded, enforce_limit, record_usage
 from ..database import get_db
 from ..deps import client_ip, get_organization, require_min_role
 from ..models import STORE_PROVIDERS, Organization, OrganizationMembership, Store
@@ -78,6 +79,10 @@ def create_store(
         raise HTTPException(
             status_code=409, detail="A store with that provider id already exists in this organization."
         )
+    try:
+        enforce_limit(db, org, "stores")
+    except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     store = Store(
         organization_id=org.id,
         provider=payload.provider,
@@ -88,6 +93,7 @@ def create_store(
         status="disconnected",
     )
     db.add(store)
+    record_usage(db, org, "stores", 1)
     write_audit(
         db,
         action="store_created",

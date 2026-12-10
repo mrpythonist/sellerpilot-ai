@@ -500,8 +500,39 @@ def execute_sync(
         store.last_sync_error = None
     if run.status in ("failed", "partial"):
         store.last_sync_error = run.error_message
+    if run.status in ("completed", "partial"):
+        _record_orders_usage(db, store, run)
     db.commit()
     return run
+
+
+def _record_orders_usage(db: Session, store: Store, run: SyncRun) -> None:
+    """Record metered orders usage after a sync and flag an overage.
+
+    Synced order data is never dropped: an overage only creates a
+    usage-limit notification for the seller.
+    """
+    from ..billing.service import check_orders_overage, live_usage, record_usage
+    from ..models import Organization
+    from ..notifications import notify_usage_limit
+
+    org = db.get(Organization, store.organization_id)
+    if org is None or run.started_at is None:
+        return
+    created = db.query(Order).filter(Order.store_id == store.id, Order.created_at >= run.started_at).count()
+    if created:
+        record_usage(db, org, "orders_processed", created)
+    overage = check_orders_overage(db, org)
+    if overage is not None:
+        usage = live_usage(db, org)
+        notify_usage_limit(
+            db,
+            org,
+            metric="orders_processed",
+            used=overage["used"],
+            limit=overage["limit"],
+            plan_name=usage["plan"],
+        )
 
 
 def run_sync(

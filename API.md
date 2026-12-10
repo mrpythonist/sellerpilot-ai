@@ -363,21 +363,48 @@ Built in v1.1, v1.1.1, and v1.1.2. Workflows only recommend until a human approv
 
 ### 3.15 Notifications
 
-- `GET /api/v1/notifications` - list notifications for the user.
+- `GET /api/v1/notifications` - list notifications for the organization, with delivery tracking per channel. Query `unread_only=true` for unread only. Response includes `unread_count`.
 - `POST /api/v1/notifications/{notification_id}/read` - mark a notification as read.
-- `GET /api/v1/notifications/preferences` - get notification preferences.
-- `PATCH /api/v1/notifications/preferences` - update notification preferences.
+- `POST /api/v1/notifications/read-all` - mark all notifications for the organization as read.
+- `GET /api/v1/notifications/preferences` - get the caller's notification preferences.
+- `PATCH /api/v1/notifications/preferences` - update notification preferences (email_enabled, in_app_enabled, daily_summary, weekly_report, critical_alerts, categories_json).
 
 ### 3.16 Billing and usage
 
-- `GET /api/v1/billing/plan` - current plan and limits.
-- `GET /api/v1/billing/usage` - usage for the current period, per metric.
-- `GET /api/v1/billing/invoices` - billing history.
-- `POST /api/v1/billing/subscribe` - start or change a subscription through Stripe.
-- `POST /api/v1/billing/cancel` - cancel a subscription.
-- `POST /api/v1/billing/webhook` - Stripe webhook endpoint. Verified by Stripe signature. Not called by the frontend.
+Billing runs in Stripe test mode only. Plan prices are not set: plans are limits only, invoices total zero minor units, and no charge is ever recorded. With no Stripe key configured, a clearly marked stub provider records the same references locally (stub_cus_..., stub_sub_..., stub_in_..., stub_pi_...). A live Stripe key is refused.
 
-### 3.17 Dashboard
+- `GET /api/v1/billing/plans` - the four plans with their configurable limits. price_minor and stripe_price_id are null until Aqib sets a price.
+- `GET /api/v1/billing/subscription` - current subscription and effective plan. An organization with no subscription is treated as the starter plan.
+- `POST /api/v1/billing/subscriptions` - subscribe to a plan. Body: plan_name, payment_method (test token, for example pm_card_visa). A declined test method returns 402 and leaves the subscription incomplete with a failed payment attempt stored.
+- `POST /api/v1/billing/subscriptions/change-plan` - change plan. Upgrades apply at once; downgrades are scheduled for the end of the current period (pending_plan, pending_plan_effective_at).
+- `POST /api/v1/billing/subscriptions/cancel` - cancel a subscription. Body: at_period_end (default true).
+- `POST /api/v1/billing/subscriptions/reactivate` - undo a scheduled cancellation.
+- `GET /api/v1/billing/usage` - usage for the current month against the effective plan limits, counted from stored tables. Storage is reported unavailable: no per-organization storage accounting exists yet.
+- `GET /api/v1/billing/invoices` - billing history.
+- `POST /api/v1/billing/invoices/generate` - generate an invoice for the current period from metered usage. Amount due is zero until a price is set.
+- `GET /api/v1/billing/invoices/{invoice_id}` - get one invoice with its lines.
+- `POST /api/v1/billing/invoices/{invoice_id}/pay` - attempt payment for an invoice. A failed attempt returns 402, is stored, and moves the subscription to past_due.
+- `GET /api/v1/billing/payment-attempts` - payment attempt history, successful and failed.
+- `POST /api/v1/billing/webhooks/stripe` - Stripe webhook endpoint. Verified by Stripe signature for the real provider; the stub provider only runs outside production. Handles invoice.payment_failed, customer.subscription.deleted, and customer.subscription.updated. Not called by the frontend.
+
+Enforcement: creating a store, creating a product, starting an agent run, and starting a workflow are refused with 403 when the plan limit for that metric is reached. Order sync never drops synced data; an orders overage only creates a usage-limit notification.
+
+### 3.17 Reports
+
+Reports are computed from stored data only. A section with no data is marked unavailable with a reason, never filled with invented figures.
+
+- `GET /api/v1/reports` - list generated reports.
+- `POST /api/v1/reports/generate` - generate a report. Body: report_type (daily_summary, weekly_report, profit, inventory, agent_activity, automation), days.
+- `GET /api/v1/reports/{report_id}` - get one report with its summary.
+- `GET /api/v1/reports/{report_id}/export.csv` - CSV export generated from the stored rows the report summarised.
+
+Scheduled reports run through Celery tasks (`send_daily_summary`, `send_weekly_report`, `generate_periodic_report`). Beat wiring for the schedules is deployment, as in Phases 4 and 5.
+
+### 3.18 Analytics dashboard
+
+- `GET /api/v1/analytics/overview?days=30` - store performance, product performance, profit analytics, inventory analytics, supplier analytics, competitor analytics, order exception analytics, customer support analytics, agent productivity, and financial impact reporting. Every section carries available and reason: a section with no data is unavailable, never invented. Profit figures reuse the stored deterministic profit calculations; financial impact reuses the stored decision values from Phase 5.
+
+### 3.19 Dashboard
 
 - `GET /api/v1/dashboard/overview` - overview data: connected stores, orders monitored, products monitored, active agents, pending approvals, critical alerts, detected opportunities, estimated financial impact, recent agent executions, operational health. Every value comes from stored data. If there is no data, the value is zero or empty, not a sample value.
 

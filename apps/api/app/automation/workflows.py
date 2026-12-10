@@ -164,6 +164,12 @@ def run_workflow(
     if workflow_name not in WORKFLOWS:
         raise ValueError(f"Unknown workflow: {workflow_name}.")
     definition = WORKFLOWS[workflow_name]
+    # The plan limit for workflow executions is enforced before the
+    # run is created: an organization at its monthly limit gets
+    # PlanLimitExceeded instead of a run.
+    from ..billing.service import enforce_limit, record_usage
+
+    enforce_limit(db, org, "workflow_executions")
     run = WorkflowRun(
         organization_id=org.id,
         workflow_name=workflow_name,
@@ -175,6 +181,7 @@ def run_workflow(
     )
     db.add(run)
     db.flush()
+    record_usage(db, org, "workflow_executions", 1)
     context: dict = {"steps": {}, "inputs": dict(inputs or {})}
     try:
         for step_spec in definition["steps"]:

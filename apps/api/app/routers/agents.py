@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..agents.engine import get_or_create_config, start_agent_run
 from ..agents.registry import AGENT_REGISTRY, get_agent
+from ..billing.service import PlanLimitExceeded
 from ..database import get_db
 from ..deps import get_organization, require_min_role
 from ..models import AgentConfig, AgentRun, AgentRunStep, AgentToolCall, Decision, Organization, OrganizationMembership
@@ -192,14 +193,17 @@ def start_run(
         raise HTTPException(status_code=404, detail="Agent not found.")
     if payload.trigger not in ("schedule", "webhook", "event", "manual", "agent_handoff"):
         raise HTTPException(status_code=400, detail="Trigger is not valid.")
-    run = start_agent_run(
-        db,
-        org,
-        agent_name,
-        trigger=payload.trigger,
-        inputs=payload.inputs,
-        correlation_id=payload.correlation_id,
-    )
+    try:
+        run = start_agent_run(
+            db,
+            org,
+            agent_name,
+            trigger=payload.trigger,
+            inputs=payload.inputs,
+            correlation_id=payload.correlation_id,
+        )
+    except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     db.refresh(run)
     return {"data": _run_out(run)}
 
@@ -333,13 +337,16 @@ def retry_run(
     run = _get_run_scoped(run_id, org, db)
     if run.status not in ("failed", "timed_out"):
         raise HTTPException(status_code=409, detail="Only a failed or timed out run can be retried.")
-    new_run = start_agent_run(
-        db,
-        org,
-        run.agent_id,
-        trigger=run.trigger,
-        inputs=run.input_json,
-        correlation_id=run.correlation_id,
-    )
+    try:
+        new_run = start_agent_run(
+            db,
+            org,
+            run.agent_id,
+            trigger=run.trigger,
+            inputs=run.input_json,
+            correlation_id=run.correlation_id,
+        )
+    except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     db.refresh(new_run)
     return {"data": _run_out(new_run)}

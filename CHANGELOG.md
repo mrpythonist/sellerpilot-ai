@@ -2,6 +2,25 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.2.2] - 2026-12-11
+
+### Added
+
+- v1.2 Subscription and Billing: Stripe integration in test mode only through the stripe-python SDK (17.1.0), with a clearly marked stub provider when no key is configured; Starter, Growth, Professional, and Enterprise plans as configurable limits only (no prices, no Stripe price ids); subscribe, upgrade at once, downgrade scheduled for period end, cancel at period end or immediately, reactivate; payment failure handling through stored payment attempts, past_due status, and critical notifications; usage metering from real stored counts (stores, monitored products, agent executions, AI tokens as stub counts, workflow executions, orders); usage dashboard; billing history with invoices and payment attempts; real subscription enforcement (store creation, product creation, agent run start, and workflow start return 403 at the plan limit; order sync never drops data and only flags an overage). Alembic migration 0006: 8 new tables (subscriptions, invoices, payment_attempts, usage_records, notifications, notification_deliveries, notification_preferences, reports), with row level security on the seven tenant tables in PostgreSQL.
+- v1.2.1 Notification and Reporting System: in-app notifications with per-channel delivery tracking (delivered only when the channel actually accepted the message), email notifications through the existing dev outbox in development (no real mail sent), critical alerts, daily summaries and weekly reports through Celery tasks (Beat wiring is deployment), profit, inventory, agent activity, and automation reports computed from stored data only, report CSV export generated from the same stored rows, and per-user notification preferences (email, in-app, daily summary, weekly report, critical alerts, per-type email silencing).
+- v1.2.2 Analytics Dashboard: store performance, product performance, profit analytics, inventory analytics, supplier analytics, competitor analytics, order exception analytics, customer support analytics, agent productivity, and financial impact reporting, all from stored data only, with unavailable sections marked as such instead of invented. Profit analytics reuse the deterministic Phase 3 profit calculations; financial impact reuses the stored Phase 5 decision values.
+- Frontend `/billing` page (plans, current subscription with subscribe/change/cancel/reactivate, usage table, invoices with generation, payment attempts), `/notifications` page (list with delivery status, mark read, read-all, preferences), `/reports` page (generate, list with summaries, CSV export), and `/analytics` page (ten sections with unavailable reasons), all showing real stored data only.
+- Decision record: docs/decisions/0010-stripe-test-mode-billing.md.
+
+### Known limitations
+
+- No Stripe test key exists, so no live Stripe call has been made; live test-mode verification is BLOCKED until Aqib supplies one. Live keys are refused by design.
+- Plan prices are not set, so invoices total zero minor units and no charge is ever recorded. The real SDK subscription path raises until a Stripe price id is configured for the plan.
+- No real mailer exists; email notifications use the dev outbox file in development.
+- Per-organization storage accounting is not implemented, so storage usage is reported unavailable, not guessed.
+- AI token counts are stub counts; no live model call has been made.
+- Report scheduling and pending downgrade application need Celery Beat wiring in deployment.
+
 ## [1.1.2] - 2026-12-11
 
 ### Added
