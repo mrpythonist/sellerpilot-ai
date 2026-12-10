@@ -49,15 +49,27 @@ export default function DashboardPage() {
       <h1 className="text-2xl font-bold">Dashboard</h1>
       <p className="mt-2 text-slate-600">
         This dashboard shows only real stored data. With no stores connected, the counts are zero.
-        Marketplace connections, agents, and profit analytics are later versions.
+        Product research, profit, and inventory intelligence work from stored data only.
       </p>
       {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
       <p className="mt-4 text-sm">
         <a className="mr-4 text-brand-600 underline" href="/stores">
           Manage connected stores
         </a>
-        <a className="text-brand-600 underline" href="/suppliers">
+        <a className="mr-4 text-brand-600 underline" href="/suppliers">
           Manage suppliers
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/products">
+          Products
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/research">
+          Product research
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/profit">
+          Profit intelligence
+        </a>
+        <a className="text-brand-600 underline" href="/inventory">
+          Inventory
         </a>
       </p>
       <section className="mt-6">

@@ -89,3 +89,28 @@ def process_webhook(self, webhook_id: str):
     except Exception as exc:
         logger.error("webhook job failed", extra={"webhook_id": webhook_id})
         raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="default")
+def recompute_inventory_alerts(self, organization_id: str):
+    """Recompute inventory alerts and reorder recommendations (v0.9).
+
+    Runs the same idempotent service the API endpoint uses, from
+    stored levels, movements, and orders only.
+    """
+    import uuid
+
+    from .models import Organization
+    from .routers.inventory import recompute_alerts
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("inventory recompute has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        result = recompute_alerts(db, org)
+        return {"status": "completed", **result}
+    except Exception as exc:
+        logger.error("inventory recompute failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)

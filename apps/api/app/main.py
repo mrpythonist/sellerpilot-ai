@@ -9,11 +9,23 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import settings
 from .logging_config import configure_logging
 from .middleware import SecurityMiddleware
-from .routers import auth, health, integrations, organizations, products, stores, suppliers, webhooks
+from .routers import (
+    auth,
+    health,
+    integrations,
+    inventory,
+    organizations,
+    products,
+    profit,
+    research,
+    stores,
+    suppliers,
+    webhooks,
+)
 
 configure_logging(settings.log_level)
 
-app = FastAPI(title="SellerPilot AI", version="0.6.0", docs_url="/docs", redoc_url="/redoc")
+app = FastAPI(title="SellerPilot AI", version="0.9.0", docs_url="/docs", redoc_url="/redoc")
 
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(
@@ -32,6 +44,9 @@ app.include_router(integrations.router)
 app.include_router(webhooks.router)
 app.include_router(suppliers.router)
 app.include_router(products.router)
+app.include_router(research.router)
+app.include_router(profit.router)
+app.include_router(inventory.router)
 
 
 def _error_body(code: str, message: str, details: dict | None = None) -> dict:
@@ -61,4 +76,4 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.get("/")
 def root():
-    return {"data": {"name": "SellerPilot AI", "version": "0.6.0"}}
+    return {"data": {"name": "SellerPilot AI", "version": "0.9.0"}}

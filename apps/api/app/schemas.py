@@ -301,3 +301,118 @@ class SupplierMappingIn(BaseModel):
     product_id: uuid.UUID
     supplier_product_id: str = Field(min_length=1, max_length=300)
     match_type: str = Field(default="manual", max_length=20)
+
+
+class ProductIn(BaseModel):
+    sku: str | None = Field(default=None, max_length=200)
+    name: str = Field(min_length=1, max_length=500)
+    description: str | None = None
+    brand: str | None = Field(default=None, max_length=200)
+    gtin: str | None = Field(default=None, max_length=50)
+    upc: str | None = Field(default=None, max_length=50)
+    ean: str | None = Field(default=None, max_length=50)
+    category: str | None = Field(default=None, max_length=200)
+    image_url: str | None = Field(default=None, max_length=1000)
+    status: str = Field(default="active", max_length=30)
+
+
+class ProductUpdateIn(BaseModel):
+    sku: str | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=500)
+    description: str | None = None
+    brand: str | None = Field(default=None, max_length=200)
+    gtin: str | None = Field(default=None, max_length=50)
+    upc: str | None = Field(default=None, max_length=50)
+    ean: str | None = Field(default=None, max_length=50)
+    category: str | None = Field(default=None, max_length=200)
+    image_url: str | None = Field(default=None, max_length=1000)
+    status: str | None = Field(default=None, max_length=30)
+
+
+class ProductVariantIn(BaseModel):
+    sku: str | None = Field(default=None, max_length=200)
+    name: str = Field(min_length=1, max_length=500)
+    gtin: str | None = Field(default=None, max_length=50)
+    upc: str | None = Field(default=None, max_length=50)
+    ean: str | None = Field(default=None, max_length=50)
+    attributes: dict = {}
+    price_minor: int | None = Field(default=None, ge=0)
+    currency_code: str = Field(default="USD", min_length=3, max_length=3)
+    image_url: str | None = Field(default=None, max_length=1000)
+    status: str = Field(default="active", max_length=30)
+
+
+class ProductImageIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1000)
+    variant_id: uuid.UUID | None = None
+    position: int = Field(default=0, ge=0)
+    is_primary: bool = False
+
+
+class ProductMergeIn(BaseModel):
+    duplicate_product_id: uuid.UUID
+
+
+class ResearchRunIn(BaseModel):
+    category: str | None = Field(default=None, max_length=200)
+    provider: str | None = Field(default=None, max_length=30)
+    store_id: uuid.UUID | None = None
+    product_ids: list[uuid.UUID] = []
+
+
+class ProfitCalculateIn(BaseModel):
+    product_id: uuid.UUID
+    store_id: uuid.UUID | None = None
+    supplier_id: uuid.UUID | None = None
+    selling_price_minor: int = Field(ge=0)
+    currency_code: str = Field(default="USD", min_length=3, max_length=3)
+    product_cost_minor: int = Field(default=0, ge=0)
+    marketplace_fee_minor: int | None = Field(default=None, ge=0)
+    payment_fee_minor: int | None = Field(default=None, ge=0)
+    provider: str | None = Field(default=None, max_length=30)
+    shipping_minor: int = Field(default=0, ge=0)
+    fulfilment_minor: int = Field(default=0, ge=0)
+    packaging_minor: int = Field(default=0, ge=0)
+    tax_minor: int | None = Field(default=None, ge=0)
+    advertising_minor: int = Field(default=0, ge=0)
+    return_allowance_minor: int = Field(default=0, ge=0)
+
+
+class ProfitSimulateIn(BaseModel):
+    product_id: uuid.UUID
+    base: ProfitCalculateIn
+    scenarios: list[dict] = Field(default_factory=list)
+
+
+class FeeRuleIn(BaseModel):
+    provider: str = Field(min_length=1, max_length=30)
+    fee_type: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=200)
+    percent_bps: int = Field(default=0, ge=0, le=10000)
+    flat_minor: int = Field(default=0, ge=0)
+    currency_code: str = Field(default="USD", min_length=3, max_length=3)
+    category: str | None = Field(default=None, max_length=200)
+    active: bool = True
+
+
+class TaxConfigIn(BaseModel):
+    rate_bps: int = Field(ge=0, le=10000)
+    applies_to: str = Field(default="selling_price", max_length=30)
+
+
+class CurrencyRateIn(BaseModel):
+    from_currency: str = Field(min_length=3, max_length=3)
+    to_currency: str = Field(min_length=3, max_length=3)
+    rate: str = Field(min_length=1, max_length=50)
+    source: str = Field(default="manual", max_length=50)
+
+
+class InventoryAdjustIn(BaseModel):
+    store_id: uuid.UUID
+    variant_id: uuid.UUID | None = None
+    quantity_on_hand: int = Field(ge=0)
+    reason: str = Field(default="adjustment", max_length=30)
+
+
+class AlertResolveIn(BaseModel):
+    status: str = Field(default="resolved", max_length=20)

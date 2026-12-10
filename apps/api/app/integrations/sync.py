@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import write_audit
 from ..database import as_aware, utcnow
+from ..intelligence.history import record_change
 from ..models import (
     IntegrationLog,
     InventoryLevel,
@@ -184,6 +185,16 @@ def _upsert_product(db: Session, store: Store, item: NormalizedProduct) -> tuple
         ("image_url", item.image_url),
     ):
         if value is not None and getattr(product, field_name) != value:
+            record_change(
+                db,
+                organization_id=store.organization_id,
+                product_id=product.id,
+                field_name=field_name,
+                old_value=getattr(product, field_name),
+                new_value=value,
+                source="sync",
+                reference_id=str(store.id),
+            )
             setattr(product, field_name, value)
             changed = True
     # Product price is stored on the listing, not on the unified

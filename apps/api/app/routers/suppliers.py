@@ -189,6 +189,192 @@ def delete_supplier(
     return {"data": {"deleted": True}}
 
 
+@router.get("/{supplier_id}/reliability")
+def get_supplier_reliability(
+    supplier_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    org: Organization = Depends(get_organization),
+    db: Session = Depends(get_db),
+):
+    from ..intelligence.suppliers_intel import compute_reliability
+    from ..models import SupplierReliabilityScore
+
+    supplier = _get_supplier(supplier_id, org, db)
+    latest = (
+        db.query(SupplierReliabilityScore)
+        .filter_by(organization_id=org.id, supplier_id=supplier.id)
+        .order_by(SupplierReliabilityScore.calculated_at.desc())
+        .first()
+    )
+    if latest is None:
+        computed = compute_reliability(db, org.id, supplier.id)
+        latest = SupplierReliabilityScore(
+            organization_id=org.id,
+            supplier_id=supplier.id,
+            score=computed["score"],
+            components_json=computed.get("components", {}),
+            reason=computed.get("reason"),
+            records_count=computed.get("records_count", 0),
+        )
+        db.add(latest)
+        db.commit()
+        computed["calculated_at"] = latest.calculated_at.isoformat()
+        return {"data": computed}
+    return {
+        "data": {
+            "score": latest.score,
+            "reason": latest.reason,
+            "components": latest.components_json,
+            "records_count": latest.records_count,
+            "calculated_at": latest.calculated_at.isoformat(),
+        }
+    }
+
+
+@router.post("/{supplier_id}/reliability", status_code=201)
+def refresh_supplier_reliability(
+    supplier_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    org: Organization = Depends(get_organization),
+    membership: OrganizationMembership = Depends(require_min_role("operator")),
+    db: Session = Depends(get_db),
+):
+    from ..intelligence.suppliers_intel import compute_reliability, discontinued_candidates
+    from ..models import SupplierAlert, SupplierReliabilityScore
+
+    supplier = _get_supplier(supplier_id, org, db)
+    computed = compute_reliability(db, org.id, supplier.id)
+    record = SupplierReliabilityScore(
+        organization_id=org.id,
+        supplier_id=supplier.id,
+        score=computed["score"],
+        components_json=computed.get("components", {}),
+        reason=computed.get("reason"),
+        records_count=computed.get("records_count", 0),
+    )
+    db.add(record)
+    discontinued = 0
+    for candidate in discontinued_candidates(db, org.id, supplier.id):
+        existing = (
+            db.query(SupplierAlert)
+            .filter_by(
+                organization_id=org.id,
+                supplier_id=supplier.id,
+                supplier_product_id=candidate.supplier_product_id,
+                alert_type="discontinued_candidate",
+                status="open",
+            )
+            .first()
+        )
+        if existing is None:
+            db.add(
+                SupplierAlert(
+                    organization_id=org.id,
+                    supplier_id=supplier.id,
+                    supplier_product_id=candidate.supplier_product_id,
+                    alert_type="discontinued_candidate",
+                    detail=(
+                        "Supplier product was not checked in 90 days and its latest "
+                        "availability is out of stock. Confirm with the supplier "
+                        "before treating it as discontinued."
+                    ),
+                )
+            )
+            discontinued += 1
+    db.commit()
+    computed["calculated_at"] = record.calculated_at.isoformat()
+    computed["discontinued_candidates"] = discontinued
+    return {"data": computed}
+
+
+@router.get("/{supplier_id}/alerts")
+def list_supplier_alerts(
+    supplier_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    status: str | None = None,
+    org: Organization = Depends(get_organization),
+    db: Session = Depends(get_db),
+):
+    from ..models import SupplierAlert
+
+    supplier = _get_supplier(supplier_id, org, db)
+    query = db.query(SupplierAlert).filter_by(organization_id=org.id, supplier_id=supplier.id)
+    if status:
+        query = query.filter_by(status=status)
+    alerts = query.order_by(SupplierAlert.created_at.desc()).limit(200).all()
+    return {
+        "data": [
+            {
+                "id": str(alert.id),
+                "supplier_product_id": alert.supplier_product_id,
+                "alert_type": alert.alert_type,
+                "old_value": alert.old_value,
+                "new_value": alert.new_value,
+                "detail": alert.detail,
+                "status": alert.status,
+                "created_at": alert.created_at.isoformat(),
+            }
+            for alert in alerts
+        ]
+    }
+
+
+@router.get("/{supplier_id}/price-history")
+def list_supplier_price_history(
+    supplier_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    supplier_product_id: str | None = None,
+    org: Organization = Depends(get_organization),
+    db: Session = Depends(get_db),
+):
+    from ..models import SupplierPrice
+
+    supplier = _get_supplier(supplier_id, org, db)
+    query = db.query(SupplierPrice).filter_by(organization_id=org.id, supplier_id=supplier.id)
+    if supplier_product_id:
+        query = query.filter_by(supplier_product_id=supplier_product_id)
+    rows = query.order_by(SupplierPrice.recorded_at.desc()).limit(200).all()
+    return {
+        "data": [
+            {
+                "supplier_product_id": row.supplier_product_id,
+                "price_minor": row.price_minor,
+                "currency_code": row.currency_code,
+                "recorded_at": row.recorded_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.get("/{supplier_id}/availability-history")
+def list_supplier_availability_history(
+    supplier_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    supplier_product_id: str | None = None,
+    org: Organization = Depends(get_organization),
+    db: Session = Depends(get_db),
+):
+    from ..models import SupplierAvailability
+
+    supplier = _get_supplier(supplier_id, org, db)
+    query = db.query(SupplierAvailability).filter_by(organization_id=org.id, supplier_id=supplier.id)
+    if supplier_product_id:
+        query = query.filter_by(supplier_product_id=supplier_product_id)
+    rows = query.order_by(SupplierAvailability.recorded_at.desc()).limit(200).all()
+    return {
+        "data": [
+            {
+                "supplier_product_id": row.supplier_product_id,
+                "in_stock": row.in_stock,
+                "quantity": row.quantity,
+                "recorded_at": row.recorded_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/{supplier_id}/products")
 def list_supplier_products(
     supplier_id: uuid.UUID,

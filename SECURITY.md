@@ -1,7 +1,7 @@
 # SellerPilot AI Security
 
-Version: 0.3
-Status: Security model, with the v0.2 and v0.3 controls implemented: Argon2id passwords, JWT access and rotating refresh tokens, hashed email and reset tokens, rate limited login, security middleware, tenant isolation, role checks, and audit logging. This document is not a penetration test, a security audit, or a claim that the product is secure.
+Version: 0.9
+Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id passwords, JWT access and rotating refresh tokens, hashed email and reset tokens, rate limited login, security middleware, tenant isolation, role checks, audit logging, and the Phase 3 product, profit, inventory, and supplier endpoints with their role checks and upload limits. This document is not a penetration test, a security audit, or a claim that the product is secure.
 
 ## 1. Principles
 
@@ -63,6 +63,8 @@ Status: Security model, with the v0.2 and v0.3 controls implemented: Argon2id pa
 - Cross site request forgery: the API uses Bearer tokens, not cookies, for authentication, so cookie based CSRF does not apply to API calls. Any cookie based session added later must include CSRF protection.
 - Rate limiting is per organization and per user. Exceeding a limit returns `429`.
 - Request size limits apply to JSON bodies and to CSV uploads. Uploads are validated by type, size, and row count.
+- Product image uploads are limited to 5 MB and to PNG, JPG, and WebP file extensions. The uploaded bytes are hashed, not stored: only the file name, average hash, and content hash are recorded. Image URLs must start with http:// or https://. CSV imports are limited to 5,000 rows and 1 MB, with per-row validation. Built in v0.7.
+- Phase 3 endpoints enforce roles in the API: product create, update, delete, and variant creation need manager or above; research runs, alert resolution, alert recompute, reorder requests, and reliability refresh need operator or above. Product, research, profit, and inventory reads are tenant scoped by organization id, and cross tenant access returns 404. Built in v0.7 to v0.9.
 - Webhook endpoints verify signatures before processing. Unverified webhooks are rejected and logged.
 - Stripe webhooks verify the Stripe signature before processing.
 - Error responses use stable codes and human readable messages. No stack trace, no database error, and no secret is returned to the client.
@@ -133,4 +135,4 @@ Threats considered in this design:
 
 ## 15. What is not in v0.1
 
-The v0.2 and v0.3 controls in sections 2, 3, 4, 6, 8, and 9 are implemented and tested. The v0.4 to v0.6 controls in sections 5 and 9 (OAuth token encryption, OAuth state signing, token refresh, webhook signature verification, disconnect revocation, idempotency keys) are implemented and tested with stub providers only, not against real marketplace accounts. Controls for later versions (Stripe webhooks, data export and deletion) are not implemented yet. Audits are in v1.5. Do not treat this document as evidence that any later control exists.
+The v0.2 and v0.3 controls in sections 2, 3, 4, 6, 8, and 9 are implemented and tested. The v0.4 to v0.6 controls in sections 5 and 9 (OAuth token encryption, OAuth state signing, token refresh, webhook signature verification, disconnect revocation, idempotency keys) are implemented and tested with stub providers only, not against real marketplace accounts. The v0.7 to v0.9 controls in section 6 (product, research, profit, inventory, and supplier endpoint role checks, image upload and CSV limits, tenant scoped reads with cross tenant 404s) are implemented and tested against SQLite and live PostgreSQL. Controls for later versions (Stripe webhooks, data export and deletion) are not implemented yet. Audits are in v1.5. Do not treat this document as evidence that any later control exists.

@@ -1,6 +1,6 @@
 # SellerPilot AI Roadmap
 
-Version: 0.3.0
+Version: 0.9.0
 Date: 2026-12-10
 
 Roadmap from v0.1 to v1.5, in order. Complete versions sequentially. Do not skip phases. Do not mark a version complete without evidence.
@@ -63,7 +63,7 @@ Acceptance: at least one functioning integration per prioritized marketplace, wi
 
 ### v0.7 - Product and Catalog Intelligence
 
-Status: not started.
+Status: complete locally 2026-12-10, 39 of 40 items. Product synchronization status is not done: no dedicated per-product sync status field exists. Not pushed yet.
 
 Unified product model, product identification, SKU mapping, GTIN, UPC, and EAN mapping where available, product variation handling, deduplication, marketplace and supplier product mapping, product image management, search, filtering, history, synchronization status. Product research: eBay trend discovery, category trend discovery, popularity analysis, recent demand analysis, verified sales data ingestion where available, seven day demand analysis where data supports it, review and rating analysis, competition analysis, trend momentum, supplier exact match discovery, image and text similarity matching, supplier availability verification, confidence score, risk score, ranking engine. Ranking dimensions: demand, sales velocity, trend momentum, competition, exact supplier match, supplier availability, shipping, profitability, returns risk, compliance risk, data confidence.
 
@@ -71,7 +71,7 @@ Acceptance: a seller can discover and evaluate products using evidence backed re
 
 ### v0.8 - Profit Intelligence
 
-Status: not started.
+Status: complete locally 2026-12-10, 20 of 20 items. Deterministic formula v1, verified against hand-computed examples. Not pushed yet.
 
 Product cost, marketplace fee, payment fee, shipping, fulfillment, packaging, tax, advertising, and return allowance calculations. Gross profit, net contribution, ROI, profit margin, break even price, minimum selling price, supplier comparison, currency conversion, profit history, scenario simulation, calculation audit trail.
 
@@ -79,7 +79,7 @@ Acceptance: all profit figures are reproducible, transparent and tested against 
 
 ### v0.9 - Inventory and Supplier Intelligence
 
-Status: not started.
+Status: complete locally 2026-12-10, 18 of 18 items. Not pushed yet.
 
 Inventory dashboard, stock synchronization, stock movement history, inventory velocity, days of inventory, stockout detection, overstock detection, reorder recommendations, inventory discrepancy alerts. Supplier profiles, catalogs, price history, availability monitoring, shipping estimate tracking, supplier comparison, reliability scoring, price change alerts, alternative supplier suggestions.
 

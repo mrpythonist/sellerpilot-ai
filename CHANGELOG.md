@@ -2,6 +2,65 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [0.9.0] - 2026-12-10
+
+### Added
+
+- Inventory intelligence: dashboard with stock levels, velocity, and days of inventory, manual stock adjustment with movement history, stockout, overstock, and discrepancy detection with idempotent alert recompute, reorder recommendations from velocity, lead time, and safety days, and a Celery task for alert recompute. Frontend `/inventory` page with levels, alerts, resolve, recompute, and reorder recommendations.
+- Supplier intelligence: reliability scoring over the last 90 days of price and availability history (availability 50%, price stability 30%, shipping stability 20%), with no score below 5 records; price, availability, and shipping change alerts created during CSV imports by comparing with the previous stored value; discontinued candidates flagged when a supplier product has not been checked in 90 days and is out of stock; price and availability history endpoints. Reliability and alerts added to the `/suppliers` page.
+- CSV import types `products`, `inventory`, and `reviews` added to the import type check constraint by migration 0003 (the constraint in 0002 did not include `reviews`, which made review imports fail with a 500; fixed and covered by tests).
+
+### Not in this version
+
+- No live marketplace or supplier connection. Inventory and supplier intelligence work only from synced or imported data; velocity is unavailable with no orders in 30 days, and reliability is unavailable with fewer than 5 history records.
+- No per-product synchronization status field. Sync activity is traceable through product history rows with source `sync` and store sync runs, but there is no dedicated sync status per product.
+- No agents as running code, no billing, no production deployment.
+
+### Known limitations
+
+- Reorder recommendations need a known sales velocity; with no orders they are not created.
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- Deterministic profit intelligence: one formula (decision 0005) in `app/intelligence/profit.py`. Gross profit is selling price minus product cost, marketplace fee, payment fee, shipping, fulfilment, and packaging; net contribution subtracts tax, advertising, and return allowance. Margin and ROI are in basis points. Break-even price solves net contribution equals zero, rounded up, and is null when percentage fees and tax eat the whole price. Minimum selling price equals the break-even price.
+- Fee rules per provider and fee type (percentage in basis points plus a flat amount), applied only when no explicit fee is given; tax configuration per organization; currency conversion from stored rates only, with no rate meaning unavailable, never estimated. No fee rate is seeded.
+- Profit history, scenario simulation with the same formulas, supplier comparison sorted by net contribution, and an append-only audit trail: every calculation stores inputs, assumptions, formula version, and who calculated it (`system`, `user`, or `agent`, never a language model).
+- Frontend `/profit` page: calculator with result, assumptions, and inputs, calculation history, fee rules, tax configuration, and currency conversion.
+
+### Not in this version
+
+- No live marketplace or supplier connection. Profit is computed only from the seller's own inputs and stored fee rules, tax configuration, and supplier prices.
+- No agents as running code, no billing, no production deployment.
+
+### Known limitations
+
+- Verified against hand-computed examples: flat fees (gross 3900, net 3200, margin 32%, ROI 80%, break-even 6800 on a 10000 price), percentage fees (marketplace fee 2630, payment fee 610, gross 7660, net 6660, break-even 12081 on a 20000 price), and a loss case (net -1000, margin -20%, ROI -16.67%).
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- Unified product model with variants, images, change history, marketplace and supplier mappings, and inventory levels. GTIN validated with check digit, SKUs normalized by trimming and uppercasing, duplicate detection by GTIN, SKU, or title similarity with merge, product search and filters, and watchlist.
+- Product CSV imports for products, inventory, and reviews, with per-row validation and GTIN check digit rejection. Image upload with deterministic 8x8 grayscale average hash (Pillow) for similarity matching; text similarity by token Jaccard.
+- Explainable product research from stored data only: research runs, per-dimension scores, evidence, missing data, confidence, and rankings. Weights sum to 1.00 across 11 dimensions (demand, sales velocity, trend momentum, competition, exact supplier match, supplier availability, shipping, profitability, returns risk, compliance completeness, data confidence). A dimension with no data is null and listed as missing, never guessed. Category trends are aggregates of the seller's own stored listings and orders, labelled as not a live marketplace feed.
+- Alembic migration 0003: 17 new tables (product variants, images, history, reviews, research runs, research results, rankings, watchlists, fee rules, tax configs, currency rates, profit calculations, profit scenarios, inventory alerts, reorder recommendations, supplier alerts, supplier reliability scores), with row level security on the tenant tables in PostgreSQL.
+- Frontend pages `/products`, `/products/[id]`, and `/research` with real stored data only.
+
+### Not in this version
+
+- No live marketplace connection. Trend, demand, review, and competition data come only from synced or imported data. Exact seven day sold data is not claimed.
+- No per-product synchronization status field; see 0.9.0.
+- No agents as running code, no billing, no production deployment.
+
+### Known limitations
+
+- Research with no orders, listings, reviews, mappings, or profit calculation for a product returns only the data completeness dimension (for example 50.0 when brand and category are present and GTIN and description are absent), with confidence 0.03.
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

@@ -2,7 +2,7 @@
 
 SellerPilot AI is an agentic ecommerce operations platform for sellers on eBay, Amazon, Shopify, dropshipping platforms, and wholesale supplier platforms. It watches connected stores, finds problems and opportunities, prepares decisions, and carries out only the actions a seller has authorised.
 
-This repository is at version 0.3. Version 0.1 contained product definition and technical architecture documents only. Version 0.2 added the monorepo, FastAPI backend, Next.js frontend, PostgreSQL migrations, Redis and Celery configuration, Docker files, and CI preparation. Version 0.3 added authentication, multi-tenancy, role based access control, store ownership, and audit logging. There is still no live marketplace connection in v0.3.
+This repository is at version 0.9. Version 0.1 contained product definition and technical architecture documents only. Version 0.2 added the monorepo, FastAPI backend, Next.js frontend, PostgreSQL migrations, Redis and Celery configuration, Docker files, and CI preparation. Version 0.3 added authentication, multi-tenancy, role based access control, store ownership, and audit logging. Versions 0.4 to 0.6 added the integration framework and Shopify, eBay, Amazon, and supplier adapters, verified against stub providers only. Versions 0.7 to 0.9 added product and catalog intelligence, deterministic profit intelligence, and inventory and supplier intelligence, all computed from stored data only. There is still no live marketplace connection in v0.9.
 
 ## What the product does
 
@@ -94,14 +94,14 @@ Start with `ARCHITECTURE.md` for the system design. Read `DATABASE.md` for the d
 
 ## Status and honesty
 
-Current version: 0.6, Amazon and Supplier Integration.
+Current version: 0.9, Product, Profit, and Inventory Intelligence.
 
-Status in v0.6:
+Status in v0.9:
 
-- Done: v0.1 architecture and documentation, v0.2 monorepo and infrastructure, v0.3 registration, login, email verification, password recovery, sessions, profiles, organizations, memberships, tenant isolation, role based access control, store ownership, API authentication, security middleware, and audit logging, v0.4 integration framework, v0.5 Shopify and eBay adapters with a store connection dashboard, and v0.6 Amazon SP-API adapter and supplier CSV imports.
+- Done: v0.1 architecture and documentation, v0.2 monorepo and infrastructure, v0.3 registration, login, email verification, password recovery, sessions, profiles, organizations, memberships, tenant isolation, role based access control, store ownership, API authentication, security middleware, and audit logging, v0.4 integration framework, v0.5 Shopify and eBay adapters with a store connection dashboard, v0.6 Amazon SP-API adapter and supplier CSV imports, v0.7 product and catalog intelligence with explainable research and ranking from stored data, v0.8 deterministic profit intelligence with fee rules, tax configuration, currency conversion, history, and scenario simulation, and v0.9 inventory and supplier intelligence with alerts, reorder recommendations, and supplier reliability scoring.
 - Not done: all agents as running code, billing, and production deployment. Those are later versions in ROADMAP.md.
 - Customers: 0. Interviews conducted: 0. Paying customers: 0. Pilot sellers: 0. No validation is claimed.
-- Live integrations: none. The adapters are built and verified against stub provider servers only. No eBay, Amazon SP-API, Shopify, supplier, Stripe, or LLM account is connected in this repository, and no real sync has run. Live acceptance for v0.5 and v0.6 is BLOCKED until real test accounts exist.
+- Live integrations: none. The adapters are built and verified against stub provider servers only. No eBay, Amazon SP-API, Shopify, supplier, Stripe, or LLM account is connected in this repository, and no real sync has run. Live acceptance for v0.5 and v0.6 is BLOCKED until real test accounts exist. Product research, profit, inventory, and supplier intelligence in v0.7 to v0.9 therefore work only from data synced through those stub-verified adapters or imported by CSV, and mark missing data unavailable instead of inventing it.
 - Docker Compose has not been run end to end on the build VM, because Docker is not installed there. Dockerfiles and docker-compose.yml exist and are documented, but their build is unverified until run on a machine with Docker.
 - The backend test suite runs against SQLite. The Alembic migration was also run against a live PostgreSQL 16 database, and the API was exercised against PostgreSQL and Redis with TestClient. See PROJECT_STATUS.md.
 
@@ -134,7 +134,7 @@ Run the tests:
 sh scripts/test.sh
 ```
 
-The backend tests use a fresh SQLite file database. The migration is tested against SQLite in the suite and was also run against a live PostgreSQL 16 database during v0.2 and v0.3 development.
+The backend tests use a fresh SQLite file database. The migration is tested against SQLite in the suite and was also run against a live PostgreSQL 16 database during v0.2, v0.3, and Phase 3 development, including the 0003 upgrade and downgrade round trip.
 
 ## Environment variables
 

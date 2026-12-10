@@ -52,6 +52,23 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         "supplier_availability",
         "product_supplier_mappings",
         "csv_imports",
+        "product_variants",
+        "product_images",
+        "product_history",
+        "product_reviews",
+        "research_runs",
+        "product_research_results",
+        "product_rankings",
+        "product_watchlists",
+        "fee_rules",
+        "tax_configs",
+        "currency_rates",
+        "profit_calculations",
+        "profit_scenarios",
+        "inventory_alerts",
+        "reorder_recommendations",
+        "supplier_alerts",
+        "supplier_reliability_scores",
     ):
         assert expected in tables, f"missing table {expected}"
     with engine.connect() as conn:
@@ -68,6 +85,13 @@ def test_migration_upgrade_and_downgrade(tmp_path):
             )
         ).scalar_one()
         assert live_supported == 0, "live marketplace operations must not be seeded as supported"
+    command.downgrade(alembic_cfg, "0002")
+    inspector = inspect(engine)
+    remaining = set(inspector.get_table_names())
+    assert "product_variants" not in remaining
+    assert "profit_calculations" not in remaining
+    assert "inventory_alerts" not in remaining
+    assert "products" in remaining
     command.downgrade(alembic_cfg, "0001")
     inspector = inspect(engine)
     remaining = set(inspector.get_table_names())

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type Organization, type Supplier, type SupplierProduct } from "@/lib/api";
+import { api, type Organization, type Supplier, type SupplierAlert, type SupplierProduct, type SupplierReliability } from "@/lib/api";
 
 export default function SuppliersPage() {
   const router = useRouter();
@@ -10,6 +10,8 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selected, setSelected] = useState<Supplier | null>(null);
   const [products, setProducts] = useState<SupplierProduct[]>([]);
+  const [reliability, setReliability] = useState<SupplierReliability | null>(null);
+  const [supplierAlerts, setSupplierAlerts] = useState<SupplierAlert[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -52,8 +54,26 @@ export default function SuppliersPage() {
     if (organizations.length === 0) return;
     try {
       setProducts(await api.listSupplierProducts(organizations[0].id, supplier.id));
+      setReliability(await api.getSupplierReliability(organizations[0].id, supplier.id));
+      setSupplierAlerts(await api.listSupplierAlerts(organizations[0].id, supplier.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load supplier products.");
+    }
+  }
+
+  async function refreshReliability() {
+    if (!selected || organizations.length === 0) return;
+    try {
+      const refreshed = await api.refreshSupplierReliability(organizations[0].id, selected.id);
+      setReliability(refreshed);
+      setSupplierAlerts(await api.listSupplierAlerts(organizations[0].id, selected.id));
+      setNotice(
+        refreshed.score === null
+          ? "Reliability is unavailable: fewer than 5 price or availability records in the last 90 days."
+          : `Reliability score ${refreshed.score} from ${refreshed.records_count} records in the last 90 days.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh reliability.");
     }
   }
 
@@ -136,6 +156,44 @@ export default function SuppliersPage() {
           <p className="mt-2 text-sm text-slate-600">
             CSV imports are limited to 5,000 rows and 1 MB. Each row is validated and reported separately.
           </p>
+          <h3 className="mt-4 font-semibold">Reliability</h3>
+          {reliability === null ? (
+            <p className="mt-2 text-slate-600">Reliability not computed yet.</p>
+          ) : reliability.score === null ? (
+            <p className="mt-2 text-slate-600">
+              Reliability score unavailable: {reliability.reason || "insufficient data"} (
+              {reliability.records_count} records in the last 90 days, at least 5 needed).
+            </p>
+          ) : (
+            <p className="mt-2 text-sm">
+              Score {reliability.score} from {reliability.records_count} records in the last 90 days.
+              {Object.entries(reliability.components).length > 0
+                ? ` Components: ${Object.entries(reliability.components)
+                    .map(([key, value]) => `${key} ${value}`)
+                    .join(", ")}.`
+                : ""}
+            </p>
+          )}
+          <button className="mt-2 rounded bg-brand-600 px-4 py-2 text-white" onClick={refreshReliability}>
+            Refresh reliability
+          </button>
+          <h3 className="mt-4 font-semibold">Alerts ({supplierAlerts.length})</h3>
+          {supplierAlerts.length === 0 ? (
+            <p className="mt-2 text-slate-600">
+              No supplier alerts. Price, availability, and shipping changes are recorded when a new CSV import differs
+              from the stored value.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2 text-sm">
+              {supplierAlerts.map((alert) => (
+                <li key={alert.id} className="rounded border p-3">
+                  {alert.alert_type} - {alert.supplier_product_id} - {alert.detail}
+                  {alert.old_value !== null ? ` Was ${alert.old_value}, now ${alert.new_value}.` : ""} -{" "}
+                  {alert.status}
+                </li>
+              ))}
+            </ul>
+          )}
           <h3 className="mt-4 font-semibold">Products ({products.length})</h3>
           {products.length === 0 ? (
             <p className="mt-2 text-slate-600">No supplier products yet. Import a catalog CSV.</p>

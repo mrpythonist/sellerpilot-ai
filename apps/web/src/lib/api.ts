@@ -121,6 +121,239 @@ export type CsvImport = {
   created_at: string;
 };
 
+export type Product = {
+  id: string;
+  organization_id: string;
+  sku: string | null;
+  name: string;
+  description: string | null;
+  brand: string | null;
+  gtin: string | null;
+  category: string | null;
+  image_url: string | null;
+  status: string;
+  created_at: string;
+};
+
+export type ProductVariant = {
+  id: string;
+  sku: string | null;
+  name: string;
+  gtin: string | null;
+  attributes: Record<string, string>;
+  price_minor: number | null;
+  currency_code: string;
+  status: string;
+};
+
+export type ProductImage = {
+  id: string;
+  url: string | null;
+  file_name: string | null;
+  average_hash: string | null;
+  source: string;
+  position: number;
+  is_primary: boolean;
+};
+
+export type ProductHistoryRow = {
+  field_name: string;
+  old_value: string | null;
+  new_value: string | null;
+  source: string;
+  created_at: string;
+};
+
+export type ProductDetail = Product & {
+  variants: ProductVariant[];
+  images: ProductImage[];
+  marketplace_mappings: { store_id: string; provider_product_id: string }[];
+  supplier_mappings: { supplier_id: string; supplier_product_id: string; match_type: string; match_confidence: number }[];
+  history: ProductHistoryRow[];
+  inventory: {
+    store_id: string;
+    quantity_on_hand: number;
+    quantity_reserved: number;
+    quantity_available: number;
+    last_synced_at: string | null;
+  }[];
+};
+
+export type DuplicateCandidate = {
+  product_id: string;
+  name: string;
+  sku: string | null;
+  gtin: string | null;
+  reason: string;
+  score: number;
+};
+
+export type SupplierMatch = {
+  supplier_id: string;
+  supplier_product_id: string;
+  supplier_product_name: string;
+  match_type: string;
+  match_confidence: number;
+  price_minor: number | null;
+  currency_code: string;
+  stock_quantity: number | null;
+  shipping_estimate_days: number | null;
+  source: string;
+};
+
+export type ResearchResult = {
+  id: string;
+  product_id: string;
+  research_run_id: string | null;
+  demand_score: number | null;
+  sales_velocity: number | null;
+  trend_momentum: number | null;
+  competition_score: number | null;
+  supplier_match_score: number | null;
+  profitability_score: number | null;
+  risk_score: number | null;
+  confidence_score: number;
+  total_score: number | null;
+  dimension_scores: Record<string, number | null>;
+  evidence: Record<string, string | number | null>;
+  missing_data: string[];
+  data_sources: Record<string, string>;
+  created_at: string;
+};
+
+export type Ranking = {
+  rank: number;
+  product_id: string;
+  product_name: string | null;
+  product_sku: string | null;
+  total_score: number | null;
+  confidence_score: number;
+  dimension_scores: Record<string, number | null>;
+  research_run_id: string | null;
+};
+
+export type CategoryTrend = {
+  category: string;
+  products: number;
+  listings: number;
+  units_sold_30d: number;
+  units_sold_7d: number;
+  units_sold_prior_7d: number;
+  trend_momentum: number | null;
+  median_price_minor: number | null;
+  data_available: boolean;
+};
+
+export type ProfitCalculation = {
+  id: string;
+  product_id: string;
+  store_id: string | null;
+  supplier_id: string | null;
+  selling_price_minor: number;
+  currency_code: string;
+  inputs: Record<string, number | null>;
+  assumptions: string[];
+  formula_version: string;
+  gross_profit_minor: number;
+  net_contribution_minor: number;
+  total_cost_minor: number;
+  margin_bps: number | null;
+  margin_percent: number | null;
+  roi_bps: number | null;
+  roi_percent: number | null;
+  break_even_price_minor: number | null;
+  minimum_selling_price_minor: number | null;
+  calculated_by: string;
+  calculated_at: string;
+};
+
+export type FeeRule = {
+  id: string;
+  provider: string;
+  fee_type: string;
+  name: string;
+  percent_bps: number;
+  flat_minor: number;
+  currency_code: string;
+  category: string | null;
+  active: boolean;
+};
+
+export type InventoryLevelRow = {
+  store_id: string;
+  product_id: string;
+  product_name: string | null;
+  product_sku: string | null;
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  quantity_available: number;
+  velocity_per_day: number | null;
+  days_of_inventory: number | null;
+  lead_time_days: number;
+  recommended_quantity: number;
+  reorder_reason: string | null;
+  alerts: string[];
+  last_synced_at: string | null;
+};
+
+export type InventoryDashboard = {
+  levels: InventoryLevelRow[];
+  totals: { products: number; units_on_hand: number; units_available: number; stockouts: number; overstocked: number };
+};
+
+export type InventoryAlert = {
+  id: string;
+  store_id: string | null;
+  product_id: string;
+  alert_type: string;
+  severity: string;
+  detail: string;
+  quantity_on_hand: number | null;
+  days_of_inventory: number | null;
+  status: string;
+  created_at: string;
+};
+
+export type ReorderRecommendation = {
+  id: string;
+  store_id: string | null;
+  product_id: string;
+  supplier_id: string | null;
+  recommended_quantity: number;
+  velocity_per_day: number | null;
+  days_of_inventory: number | null;
+  lead_time_days: number;
+  safety_days: number;
+  reason: string;
+  status: string;
+  created_at: string;
+};
+
+export type SupplierAlert = {
+  id: string;
+  supplier_product_id: string;
+  alert_type: string;
+  old_value: string | null;
+  new_value: string | null;
+  detail: string;
+  status: string;
+  created_at: string;
+};
+
+export type SupplierReliability = {
+  score: number | null;
+  reason: string | null;
+  components: Record<string, number>;
+  records_count: number;
+  calculated_at: string | null;
+  discontinued_candidates?: number;
+};
+
+export function formatMoney(minor: number | null | undefined, currencyCode = "USD"): string {
+  if (minor === null || minor === undefined) return "n/a";
+  return `${(minor / 100).toFixed(2)} ${currencyCode}`;
+}
+
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem("sellerpilot_access_token");
@@ -154,6 +387,44 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const message = body?.error?.message || `Request failed with status ${response.status}`;
     throw new Error(message);
+  }
+  return body.data as T;
+}
+
+async function requestFull<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = body?.error?.message || `Request failed with status ${response.status}`;
+    throw new Error(message);
+  }
+  return body as T;
+}
+
+async function uploadCsv<T>(path: string, importType: string, file: File, extra: Record<string, string> = {}): Promise<T> {
+  const token = getToken();
+  const form = new FormData();
+  form.append("import_type", importType);
+  for (const [key, value] of Object.entries(extra)) {
+    form.append(key, value);
+  }
+  form.append("file", file);
+  const response = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body?.error?.message || `Import failed with status ${response.status}`);
   }
   return body.data as T;
 }
@@ -241,6 +512,133 @@ export const api = {
     }
     return body.data as CsvImport;
   },
+  listProducts: (organizationId: string, params: Record<string, string> = {}) => {
+    const query = new URLSearchParams({ organization_id: organizationId, ...params }).toString();
+    return requestFull<{ data: Product[]; total: number }>(`/api/v1/products?${query}`);
+  },
+  getProduct: (organizationId: string, productId: string) =>
+    request<ProductDetail>(`/api/v1/products/${productId}?organization_id=${organizationId}`),
+  createProduct: (organizationId: string, payload: { name: string; sku?: string; brand?: string; gtin?: string; category?: string; description?: string }) =>
+    request<Product>(`/api/v1/products?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listDuplicates: (organizationId: string, productId: string) =>
+    request<DuplicateCandidate[]>(`/api/v1/products/${productId}/duplicates?organization_id=${organizationId}`),
+  mergeProduct: (organizationId: string, productId: string, duplicateProductId: string) =>
+    request<{ merged: boolean }>(`/api/v1/products/${productId}/merge?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ duplicate_product_id: duplicateProductId }),
+    }),
+  createVariant: (organizationId: string, productId: string, payload: { name: string; sku?: string; price_minor?: number }) =>
+    request<ProductVariant>(`/api/v1/products/${productId}/variants?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  addProductImage: (organizationId: string, productId: string, url: string) =>
+    request<{ id: string; url: string | null; average_hash: string | null; source: string }>(
+      `/api/v1/products/${productId}/images?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({ url }) },
+    ),
+  uploadProductImage: async (organizationId: string, productId: string, file: File) => {
+    const token = getToken();
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch(`${API_URL}/api/v1/products/${productId}/images/upload?organization_id=${organizationId}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body?.error?.message || `Upload failed with status ${response.status}`);
+    }
+    return body.data as { id: string; file_name: string; average_hash: string | null; hashable: boolean };
+  },
+  listSupplierMatches: (organizationId: string, productId: string) =>
+    request<SupplierMatch[]>(`/api/v1/products/${productId}/supplier-matches?organization_id=${organizationId}`),
+  importProductCsv: (organizationId: string, importType: string, file: File, storeId?: string) =>
+    uploadCsv<CsvImport>(
+      `/api/v1/products/import?organization_id=${organizationId}`,
+      importType,
+      file,
+      storeId ? { store_id: storeId } : {},
+    ),
+  startResearchRun: (organizationId: string) =>
+    request<{ id: string; status: string; results_count: number }>(`/api/v1/research/runs?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  listResearchResults: (organizationId: string) =>
+    requestFull<{ data: ResearchResult[]; total: number }>(`/api/v1/research/results?organization_id=${organizationId}`),
+  listRankings: (organizationId: string) =>
+    requestFull<{ data: Ranking[]; total: number }>(`/api/v1/research/rankings?organization_id=${organizationId}`),
+  listTrends: (organizationId: string) =>
+    requestFull<{ data: CategoryTrend[]; note: string }>(`/api/v1/research/trends?organization_id=${organizationId}`),
+  calculateProfit: (organizationId: string, payload: Record<string, number | string | null>) =>
+    request<ProfitCalculation>(`/api/v1/profit/calculate?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  profitHistory: (organizationId: string, productId?: string) => {
+    const query = new URLSearchParams({ organization_id: organizationId });
+    if (productId) query.set("product_id", productId);
+    return requestFull<{ data: ProfitCalculation[]; total: number }>(`/api/v1/profit/history?${query.toString()}`);
+  },
+  listFeeRules: (organizationId: string) =>
+    request<FeeRule[]>(`/api/v1/profit/fee-rules?organization_id=${organizationId}`),
+  createFeeRule: (organizationId: string, payload: { provider: string; fee_type: string; name: string; percent_bps: number; flat_minor: number }) =>
+    request<FeeRule>(`/api/v1/profit/fee-rules?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getTaxConfig: (organizationId: string) =>
+    request<{ rate_bps: number; applies_to: string; configured: boolean }>(
+      `/api/v1/profit/tax-config?organization_id=${organizationId}`,
+    ),
+  setTaxConfig: (organizationId: string, rateBps: number) =>
+    request<{ rate_bps: number; applies_to: string; configured: boolean }>(
+      `/api/v1/profit/tax-config?organization_id=${organizationId}`,
+      { method: "PUT", body: JSON.stringify({ rate_bps: rateBps }) },
+    ),
+  createCurrencyRate: (organizationId: string, fromCurrency: string, toCurrency: string, rate: string) =>
+    request<{ id: string; rate: string }>(`/api/v1/profit/currency-rates?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ from_currency: fromCurrency, to_currency: toCurrency, rate }),
+    }),
+  convertCurrency: (organizationId: string, amountMinor: number, fromCurrency: string, toCurrency: string) =>
+    request<{ amount_minor: number; currency_code: string; rate: string; source?: string }>(
+      `/api/v1/profit/convert?organization_id=${organizationId}&amount_minor=${amountMinor}&from_currency=${fromCurrency}&to_currency=${toCurrency}`,
+      { method: "POST" },
+    ),
+  inventoryDashboard: (organizationId: string) =>
+    request<InventoryDashboard>(`/api/v1/inventory?organization_id=${organizationId}`),
+  listInventoryAlerts: (organizationId: string) =>
+    request<InventoryAlert[]>(`/api/v1/inventory/alerts?organization_id=${organizationId}`),
+  resolveInventoryAlert: (organizationId: string, alertId: string) =>
+    request<{ id: string; status: string }>(`/api/v1/inventory/alerts/${alertId}/resolve?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  recomputeInventory: (organizationId: string) =>
+    requestFull<{ alerts_created: number; alerts_resolved: number; recommendations_created: number }>(
+      `/api/v1/inventory/recompute?organization_id=${organizationId}`,
+      { method: "POST" },
+    ),
+  listReorderRecommendations: (organizationId: string) =>
+    request<ReorderRecommendation[]>(`/api/v1/inventory/reorder-recommendations?organization_id=${organizationId}`),
+  requestReorderRecommendations: (organizationId: string) =>
+    requestFull<{ alerts_created: number; alerts_resolved: number; recommendations_created: number }>(
+      `/api/v1/inventory/reorder-recommendations?organization_id=${organizationId}`,
+      { method: "POST" },
+    ),
+  getSupplierReliability: (organizationId: string, supplierId: string) =>
+    request<SupplierReliability>(`/api/v1/suppliers/${supplierId}/reliability?organization_id=${organizationId}`),
+  refreshSupplierReliability: (organizationId: string, supplierId: string) =>
+    request<SupplierReliability>(`/api/v1/suppliers/${supplierId}/reliability?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  listSupplierAlerts: (organizationId: string, supplierId: string) =>
+    request<SupplierAlert[]>(`/api/v1/suppliers/${supplierId}/alerts?organization_id=${organizationId}`),
   health: async () => {
     const response = await fetch(`${API_URL}/health`);
     return response.json();

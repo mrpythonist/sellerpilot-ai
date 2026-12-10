@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 0.6.0
+Version: 0.9.0
 Date: 2026-12-10
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 2 (v0.4, v0.5, and v0.6) complete locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 3f2b1116 (Phase 1).
+Status: Phase 3 (v0.7, v0.8, and v0.9) complete locally, build and verify only, except one v0.7 item (see below). Nothing has been pushed to GitHub in this phase yet. Remote head is still b379523c (Phase 2).
 
 ## What v0.1 was
 
@@ -93,6 +93,60 @@ Amazon and Supplier Integration, 18 of 18 items built with stub verification. Li
 - AliExpress integration feasibility and permitted access review: `docs/decisions/0004-aliexpress-feasibility.md`. The official AliExpress Dropshipping API exists on the Open Platform, but it needs a DS Center buyer account, an approved developer profile, a Drop Shipping app, and an OAuth token with HMAC signing. None of those exist, so no AliExpress adapter is built, and the registry records it `not_supported`. CSV import is the route meanwhile. The review was based on public guides describing the Open Platform docs, not on reading the official docs directly, so Aqib must confirm the current requirements before applying.
 - Live acceptance for v0.5 and v0.6 is BLOCKED: no real test accounts exist. The checklist items for the live parts stay unticked.
 
+## What is done in v0.7
+
+Product and Catalog Intelligence, 39 of 40 items. The one item not done is product synchronization status (see below):
+
+- Unified product model: products with variants, images, change history, marketplace and supplier mappings, and inventory levels, exposed in the product detail endpoint and the `/products` and `/products/[id]` pages.
+- Product identification: GTIN validated with check digit (GTIN-8/12/13/14), UPC and EAN fields, SKU normalized by trimming and uppercasing, SKU uniqueness per organization.
+- Product variation handling: variants with SKU, GTIN, attributes, price, and status.
+- Product deduplication: duplicate candidates by same GTIN, same SKU, or title similarity at 0.85 or above within the same brand or category, with merge that re-points listings, movements, reviews, and variants and records a history row.
+- Marketplace product mapping: mappings created by sync, shown in product detail; supplier product mapping: manual mapping endpoint plus deterministic matching by GTIN (confidence 1.0), SKU (0.9), or normalized title (0.7), and text similarity at 0.6 or above, exposed by the supplier-matches endpoint.
+- Product image management: image by URL and image upload (5 MB limit), with a deterministic 8x8 grayscale average hash from Pillow; similar images when the Hamming distance is 10 or less. No AI image understanding is claimed.
+- Product search and filtering: search across name, description, SKU, and brand, filters for category, brand, status, GTIN, store, supplier, and watchlist, with sort and pagination.
+- Product history: append-only per-field change rows with source `api`, `sync`, or `import`, shown in product detail. Sync upserts record history with source `sync`.
+- Product research: runs over all products or a filtered set, one stored result per product with dimension scores, evidence, missing data, confidence, and a ranking row. Category trends are aggregates of the seller's own stored listings and orders, labelled as not a live marketplace feed.
+- Research dimensions (all 11): demand, sales velocity, trend momentum, competition, exact supplier match, supplier availability, shipping, profitability, returns risk, compliance completeness (labelled completeness, not legal compliance), and data confidence. Weights sum to 1.00; the total is a weighted mean over available dimensions only; confidence is the share of total weight available. A dimension with no data is null and listed in missing data, never guessed.
+- Seven day demand is reported only when orders exist in the last 7 days. With no orders in 30 days, demand, sales velocity, and trend momentum are unavailable. Reviews come from CSV import only.
+- Not done: product synchronization status. There is no dedicated per-product sync status field. Sync activity is traceable through product history rows with source `sync` and through store sync runs, but the checklist item stays unticked.
+
+## What is done in v0.8
+
+Profit Intelligence, 20 of 20 items:
+
+- Deterministic profit formula, version 1, settled in docs/decisions/0005-profit-formula.md. Only `app/intelligence/profit.py:calculate_profit` does the arithmetic. Gross profit is selling price minus product cost, marketplace fee, payment fee, shipping, fulfilment, and packaging. Net contribution subtracts tax, advertising, and return allowance. Margin and ROI are in basis points. Break-even price solves net contribution equals zero with percentage fees and tax rate in the denominator, rounded up, and is null when the denominator is zero or negative. Minimum selling price equals the break-even price.
+- Fee rules per provider and fee type (percentage in basis points plus a flat amount in minor units), applied only when no explicit fee is given. An explicit fee amount always wins over a fee rule. No fee rate is seeded.
+- Tax configuration per organization (rate in basis points). An explicit tax amount wins, then the configured rate, then zero with a recorded assumption.
+- Currency conversion from stored rates only. No stored rate means the conversion is unavailable, never estimated.
+- Profit history, scenario simulation with the same formulas, supplier comparison sorted by net contribution, and an append-only audit trail: every calculation stores inputs, assumptions, formula version, and `calculated_by` (`system`, `user`, or `agent`, never a language model).
+- Verified against hand-computed examples: flat fees (selling 10000, cost 4000, fees 1000 and 300, shipping 500, fulfilment 200, packaging 100, advertising 500, return allowance 200 gives gross 3900, net 3200, margin 32%, ROI 80%, break-even 6800); percentage fees (selling 20000, cost 8000, marketplace 13% plus 30, payment 2.9% plus 30, shipping 1000, packaging 100, tax 1000 gives marketplace fee 2630, payment fee 610, gross 7660, net 6660, break-even 12081); and a loss case (selling 5000, cost 6000 gives net -1000, margin -20%, ROI -16.67%).
+- Frontend `/profit` page: calculator with result, assumptions, and inputs, calculation history, fee rules, tax configuration, and currency conversion.
+
+## What is done in v0.9
+
+Inventory and Supplier Intelligence, 18 of 18 items:
+
+- Inventory dashboard: levels with quantity on hand, reserved, and available, velocity, days of inventory, lead time, recommended quantity, and alerts, plus totals for products, units, stockouts, and overstocked products. Frontend `/inventory` page.
+- Stock synchronization: sync upserts and CSV inventory imports update levels and write a `sync` movement when the quantity changes.
+- Stock movement history: every quantity change is an inventory movement row with reason (`sync`, `sale`, `return`, `adjustment`, `purchase`, `correction`).
+- Inventory velocity: units sold per day from order items in the last 30 days. No orders means velocity is unavailable and days of inventory is null.
+- Days of inventory: available divided by velocity. Stockout is available 0 or days at or below lead time; overstock is days above 90.
+- Reorder recommendations: only when velocity is known, `ceil(velocity * (lead time days + 7 safety days)) - available`, floored at 0. Lead time comes from the best in-stock mapped supplier's shipping estimate, or 7 days when none is mapped, recorded as an assumption.
+- Inventory discrepancy alerts: available is not on-hand minus reserved, or a level not synced in 7 days. Alerts are recomputed idempotently (an open alert of the same type, product, and store is reused; it resolves when the condition clears), with a Celery task `recompute_inventory_alerts`.
+- Supplier profiles, catalogs, price history, and availability monitoring: built in v0.6, with append-only price and availability history.
+- Shipping estimate tracking: shipping estimate changes during CSV imports create supplier alerts.
+- Supplier comparison: compare endpoint sorted by price (v0.6) and profit comparison by net contribution (v0.8).
+- Supplier reliability scoring: over the last 90 days, availability rate 50%, price stability 30% (100 minus 5 per price increase), shipping stability 20% (100 minus 10 per shipping change alert). Fewer than 5 history records means no score, with reason `insufficient_data`.
+- Supplier price change alerts: created during CSV imports by comparing with the previous stored value (price increase and decrease, stock out and restored, shipping change).
+- Alternative supplier suggestions: the supplier-matches endpoint lists unmapped supplier products matched by GTIN, SKU, title, or text similarity, sorted by confidence, alongside mapped suppliers.
+- Discontinued candidates: a supplier product not checked in 90 days whose latest availability is out of stock is flagged as a candidate on reliability refresh, labelled a candidate, not confirmed.
+
+## Decisions settled in Phase 3
+
+- Profit formula v1: deterministic, integer minor units, basis points, break-even with tax and percentage fees in the denominator, no seeded fee rate, stored rates only for currency conversion. See docs/decisions/0005-profit-formula.md.
+- Research and ranking: stored data only, missing inputs give null dimension scores listed in missing data, text similarity by token Jaccard (duplicate at 0.85, supplier match at 0.6), image similarity by 8x8 average hash (similar at Hamming distance 10 or less), GTIN check digit validation, ranking weights summing to 1.00 with renormalization over available dimensions. See docs/decisions/0006-research-ranking.md.
+- Inventory and supplier intelligence: velocity from the last 30 days of orders, days of inventory from available divided by velocity, stockout and overstock thresholds, reorder formula with 7 safety days, idempotent alerts, reliability over 90 days with a 5 record minimum, change alerts on CSV import. See docs/decisions/0007-inventory-supplier-intelligence.md.
+
 ## Decisions settled in Phase 2
 
 - Integration transport and stub verification: adapters use a transport object (httpx in production, fake transport in tests), and a capability is marked `supported` only when verified by a local test needing no external account or by a live test account. See `docs/decisions/0003-integration-transport-and-stub-verification.md`.
@@ -105,6 +159,14 @@ Amazon and Supplier Integration, 18 of 18 items built with stub verification. Li
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 3
+
+- Backend test suite: 100 passed, 0 failed, against SQLite, run with scripts/test.sh. The 31 new tests in `tests/test_phase3.py` cover GTIN check digits, SKU normalization, text and image similarity, the three hand-computed profit examples plus fee rules, tax configuration, and currency conversion, product create/update/search/duplicates/merge/variants/images/CSV imports/watchlist, research runs with stored orders and with no data, trends, profit calculate/history/simulate/compare, inventory dashboard/adjust/alerts/velocity/reorder, and supplier price change alerts and reliability scoring, plus cross tenant 404s for the new endpoints.
+- Alembic migration 0003: upgrade to head and downgrade to 0002 and to base, run against a live PostgreSQL 16 database (`sellerpilot` database on localhost). After upgrade: 46 tables, revision 0003, 4 plans, 31 capability rows, 5 `supported` rows (all supplier CSV import operations, verified by tests; 0 live marketplace operations seeded `supported`), and row level security enabled on the Phase 3 tenant tables. Downgrade to 0002 left 29 tables with the Phase 3 tables gone and the CSV import type constraint reverted (without `reviews`), downgrade to base left 1 table (alembic_version), then upgrade back to head returned to 0003 with 46 tables. The SQLite migration test in the suite covers the same upgrade and downgrade path.
+- Frontend: typecheck, lint, and production build all run on this VM and all passed. Build produced 15 static pages, including the new `/products`, `/products/[id]`, `/research`, `/profit`, and `/inventory` pages, and the extended `/suppliers` page.
+- Ruff: check and format both pass on the backend (app and tests).
+- Two real bugs were found by the new tests and fixed during verification: the `reviews` CSV import type was missing from the `ck_csv_import_type` check constraint, so review imports failed with a 500; the constraint is now widened by migration 0003 in both the model and the migration, with the downgrade restoring the old constraint. The inventory test first assumed a CSV import to zero stock would record a movement; it does not, because a zero change is not a movement, and the test was corrected to assert the single adjustment movement.
 
 ## Verification actually run in Phase 2
 
@@ -155,6 +217,8 @@ Amazon and Supplier Integration, 18 of 18 items built with stub verification. Li
 
 ## Next version
 
-v0.7, Product and Catalog Intelligence. Planned work: product data model and catalog, product enrichment, catalog synchronization, product analytics, and product search. See ROADMAP.md.
+v1.0, AI Agent Infrastructure. Planned work: LangGraph integration, agent registry, agent configuration, agent execution engine, shared state, business context retrieval, structured AI outputs, tool registry, model routing, token tracking, timeouts, retries, execution persistence, tracing, human approval interrupts, failure recovery, and an agent test framework. See ROADMAP.md.
 
-The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6).
+The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
+
+The one unticked Phase 3 item is product synchronization status (v0.7): no dedicated per-product sync status field exists. Sync activity is traceable through product history rows with source `sync` and store sync runs.

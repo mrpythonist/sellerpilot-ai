@@ -1,7 +1,7 @@
 # SellerPilot AI Database
 
-Version: 0.3
-Status: Design, with the v0.2/v0.3 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Later tables are added by later migrations.
+Version: 0.9
+Status: Design, with the v0.2 to v0.9 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Migration 0002 adds the integration tables. Migration 0003 adds the product, profit, inventory, and supplier intelligence tables. Later tables are added by later migrations.
 
 Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See ARCHITECTURE.md for the system design.
 
@@ -180,13 +180,23 @@ This section lists every table planned for the MVP, with its purpose and key col
 
 `product_variants`
 
-- `id`, `product_id`, `sku`, `name`, `attributes_json`, `price_minor`, `currency_code`, `created_at`, `updated_at`.
-- Purpose: size, colour, and other variants.
+- `id`, `organization_id`, `product_id`, `sku`, `name`, `gtin`, `upc`, `ean`, `attributes_json`, `price_minor`, `currency_code`, `image_url`, `status`, `created_at`, `updated_at`.
+- Purpose: size, colour, and other variants. Built in v0.7.
 
 `product_images`
 
-- `id`, `product_id`, `url`, `position`, `created_at`.
-- Purpose: product images. Only URLs from permitted sources are stored.
+- `id`, `organization_id`, `product_id`, `variant_id`, `url`, `file_name`, `average_hash`, `content_hash`, `source`, `position`, `is_primary`, `created_at`.
+- Purpose: product images. `average_hash` is a deterministic 8x8 grayscale average hash used for similarity matching. Only URLs from permitted sources are stored. Built in v0.7.
+
+`product_history`
+
+- `id`, `organization_id`, `product_id`, `field_name`, `old_value`, `new_value`, `source`, `reference_id`, `created_at`.
+- Source values: `api`, `sync`, `import`. Purpose: append-only change history for a product. Built in v0.7.
+
+`product_reviews`
+
+- `id`, `organization_id`, `product_id`, `source`, `rating`, `title`, `body`, `reviewer`, `reviewed_at`, `created_at`.
+- Rating is 1 to 5. Reviews come from CSV import only. Built in v0.7.
 
 `product_marketplace_mappings`
 
@@ -284,21 +294,42 @@ This section lists every table planned for the MVP, with its purpose and key col
 
 `supplier_reliability_scores`
 
-- `id`, `organization_id`, `supplier_id`, `score`, `orders_count`, `on_time_count`, `issues_count`, `calculated_at`, `created_at`.
-- Purpose: reliability from recorded history only. A supplier with no history gets no score, not a guessed score.
+- `id`, `organization_id`, `supplier_id`, `score`, `components_json`, `reason`, `records_count`, `calculated_at`, `created_at`.
+- Purpose: reliability from recorded history only, over the last 90 days: availability rate 50%, price stability 30%, shipping stability 20%. Fewer than 5 history records means no score, with reason `insufficient_data`. Built in v0.9.
+
+`supplier_alerts`
+
+- `id`, `organization_id`, `supplier_id`, `supplier_product_id`, `alert_type`, `old_value`, `new_value`, `detail`, `status`, `created_at`, `resolved_at`.
+- Alert type values: `price_increase`, `price_decrease`, `stock_out`, `stock_restored`, `shipping_change`, `discontinued_candidate`.
+- Purpose: price, availability, and shipping changes found during CSV imports, plus discontinued candidates. Built in v0.9.
 
 ### 3.6 Profit
 
 `profit_calculations`
 
-- `id`, `organization_id`, `product_id`, `store_id`, `supplier_id`, `selling_price_minor`, `currency_code`, `inputs_json`, `assumptions_json`, `formula_version`, `gross_profit_minor`, `net_contribution_minor`, `margin_percent`, `roi_percent`, `break_even_price_minor`, `calculated_at`, `calculated_by`, `created_at`.
-- Purpose: deterministic profit audit trail. Inputs and assumptions are stored with every result, so any figure can be recalculated and checked.
+- `id`, `organization_id`, `product_id`, `store_id`, `supplier_id`, `selling_price_minor`, `currency_code`, `inputs_json`, `assumptions_json`, `formula_version`, `gross_profit_minor`, `net_contribution_minor`, `total_cost_minor`, `margin_bps`, `roi_bps`, `break_even_price_minor`, `minimum_selling_price_minor`, `calculated_by`, `calculated_at`, `created_at`.
+- Purpose: deterministic profit audit trail. Inputs and assumptions are stored with every result, so any figure can be recalculated and checked. Margin and ROI are stored in basis points. Built in v0.8.
 - `calculated_by` values: `system`, `user`, `agent`. Never a language model.
 
 `profit_scenarios`
 
-- `id`, `organization_id`, `profit_calculation_id`, `name`, `inputs_json`, `result_json`, `created_at`.
-- Purpose: pricing simulations with the same formulas and stored inputs.
+- `id`, `organization_id`, `profit_calculation_id`, `product_id`, `name`, `inputs_json`, `result_json`, `created_at`.
+- Purpose: pricing simulations with the same formulas and stored inputs. Built in v0.8.
+
+`fee_rules`
+
+- `id`, `organization_id`, `provider`, `fee_type`, `name`, `percent_bps`, `flat_minor`, `currency_code`, `category`, `active`, `created_at`, `updated_at`.
+- Fee type values: `marketplace`, `payment`. No fee rate is seeded. Built in v0.8.
+
+`tax_configs`
+
+- `id`, `organization_id`, `rate_bps`, `applies_to`, `created_at`, `updated_at`.
+- One row per organization. Built in v0.8.
+
+`currency_rates`
+
+- `id`, `organization_id`, `from_currency`, `to_currency`, `rate`, `source`, `effective_at`, `created_at`.
+- Unique on (`organization_id`, `from_currency`, `to_currency`). Built in v0.8.
 
 ### 3.7 Agents, decisions, approvals
 
@@ -399,10 +430,35 @@ This section lists every table planned for the MVP, with its purpose and key col
 - `id`, `organization_id`, `user_id`, `channel`, `type`, `enabled`, `created_at`, `updated_at`.
 - Channel values: `in_app`, `email`.
 
+`research_runs`
+
+- `id`, `organization_id`, `trigger`, `scope_json`, `status`, `results_count`, `error_message`, `started_at`, `finished_at`, `created_at`.
+- Status values: `queued`, `running`, `completed`, `failed`. Built in v0.7.
+
 `product_research_results`
 
-- `id`, `organization_id`, `product_id`, `agent_run_id`, `demand_score`, `sales_velocity`, `trend_momentum`, `competition_score`, `supplier_match_score`, `profitability_score`, `risk_score`, `confidence_score`, `data_sources_json`, `missing_data_json`, `rank_score`, `created_at`.
-- Purpose: explainable ranking. Each score is stored with its source. Missing data is listed in `missing_data_json`, not hidden.
+- `id`, `organization_id`, `product_id`, `research_run_id`, `demand_score`, `sales_velocity`, `trend_momentum`, `competition_score`, `supplier_match_score`, `profitability_score`, `risk_score`, `confidence_score`, `total_score`, `data_sources_json`, `missing_data_json`, `dimension_scores_json`, `evidence_json`, `created_at`.
+- Purpose: explainable ranking. Each score is stored with its source. Missing data is listed in `missing_data_json`, not hidden. Built in v0.7.
+
+`product_rankings`
+
+- `id`, `organization_id`, `product_id`, `research_run_id`, `research_result_id`, `rank`, `total_score`, `dimension_scores_json`, `confidence_score`, `computed_at`, `created_at`.
+- Purpose: one ranking row per product per research run. Built in v0.7.
+
+`product_watchlists`
+
+- `id`, `organization_id`, `product_id`, `created_at`.
+- Unique on (`organization_id`, `product_id`). Built in v0.7.
+
+`inventory_alerts`
+
+- `id`, `organization_id`, `store_id`, `product_id`, `variant_id`, `alert_type`, `severity`, `detail`, `quantity_on_hand`, `days_of_inventory`, `threshold_value`, `status`, `created_at`, `resolved_at`.
+- Alert type values: `stockout`, `overstock`, `discrepancy`. Status values: `open`, `acknowledged`, `resolved`. Built in v0.9.
+
+`reorder_recommendations`
+
+- `id`, `organization_id`, `store_id`, `product_id`, `supplier_id`, `recommended_quantity`, `velocity_per_day`, `days_of_inventory`, `lead_time_days`, `safety_days`, `reason`, `status`, `created_at`.
+- Status values: `open`, `ordered`, `dismissed`. Built in v0.9.
 
 `competitor_trackings`
 
@@ -417,7 +473,7 @@ This section lists every table planned for the MVP, with its purpose and key col
 `csv_imports`
 
 - `id`, `organization_id`, `user_id`, `import_type`, `file_name`, `rows_total`, `rows_succeeded`, `rows_failed`, `status`, `error_summary_json`, `created_at`.
-- Import type values: `supplier_catalog`, `supplier_prices`, `supplier_availability`, `products`, `inventory`.
+- Import type values: `supplier_catalog`, `supplier_prices`, `supplier_availability`, `products`, `inventory`, `reviews`. The `reviews` value was added by migration 0003; the 0002 constraint did not include it.
 - Purpose: CSV import audit trail.
 
 ## 4. Indexes
@@ -466,3 +522,5 @@ No index is added without a query that needs it. Index changes are made through 
 The first migration is built in v0.2 and v0.3, starting with users, organizations, memberships, stores, plans, and audit logs. It was tested against a fresh SQLite database in the test suite and against a live PostgreSQL 16 database, including upgrade and downgrade. Row level security is enabled on the tenant scoped tables in PostgreSQL as defence in depth; the application level organization filter is the primary control.
 
 Migration 0002, built in v0.4, adds the integration tables: store_credentials, integration_capabilities, sync_runs, integration_logs, webhooks_received, idempotency_keys, products, product_marketplace_mappings, listings, inventory_levels, inventory_movements, orders, order_items, suppliers, supplier_products, supplier_prices, supplier_availability, product_supplier_mappings, and csv_imports. It seeds integration_capabilities with 31 rows: 7 Shopify, 8 eBay, 9 Amazon, 6 supplier_csv, and 1 AliExpress. No live marketplace operation is seeded `supported`. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 2: 29 tables and 20 row level security policies after upgrade, 10 tables after downgrade to 0001, 1 after downgrade to base.
+
+Migration 0003, built in v0.7 to v0.9, adds 17 tables: product_variants, product_images, product_history, product_reviews, research_runs, product_research_results, product_rankings, product_watchlists, fee_rules, tax_configs, currency_rates, profit_calculations, profit_scenarios, inventory_alerts, reorder_recommendations, supplier_alerts, and supplier_reliability_scores. It also widens the `ck_csv_import_type` check constraint on csv_imports to include `reviews`; the downgrade restores the 0002 constraint. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 3: 46 tables and row level security on the tenant tables after upgrade, 29 tables after downgrade to 0002, 1 after downgrade to base, then back to 46 tables at head.

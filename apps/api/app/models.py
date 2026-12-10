@@ -575,7 +575,8 @@ class CsvImport(Base):
     __tablename__ = "csv_imports"
     __table_args__ = (
         CheckConstraint(
-            "import_type IN ('supplier_catalog', 'supplier_prices', 'supplier_availability', 'products', 'inventory')",
+            "import_type IN ('supplier_catalog', 'supplier_prices', 'supplier_availability', "
+            "'products', 'inventory', 'reviews')",
             name="ck_csv_import_type",
         ),
         CheckConstraint("status IN ('completed', 'partial', 'failed')", name="ck_csv_import_status"),
@@ -591,6 +592,402 @@ class CsvImport(Base):
     rows_failed: Mapped[int] = mapped_column(nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
     error_summary_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProductVariant(Base):
+    """One variant of a product (v0.7): size, colour, and the rest."""
+
+    __tablename__ = "product_variants"
+    __table_args__ = (
+        UniqueConstraint("product_id", "sku", name="uq_variant_product_sku"),
+        CheckConstraint("status IN ('active', 'inactive')", name="ck_variant_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    sku: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    name: Mapped[str] = mapped_column(String(500), nullable=False)
+    gtin: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    upc: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ean: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    attributes_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    price_minor: Mapped[int | None] = mapped_column(nullable=True)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ProductImage(Base):
+    """One stored product image (v0.7).
+
+    Only URLs from permitted sources are stored. The average hash is
+    computed from uploaded image bytes with Pillow; an image that
+    cannot be decoded has no hash and is recorded as unhashable.
+    """
+
+    __tablename__ = "product_images"
+    __table_args__ = (Index("ix_product_images_product", "product_id", "position"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    variant_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("product_variants.id"), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    file_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    average_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="url")
+    position: Mapped[int] = mapped_column(nullable=False, default=0)
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProductHistory(Base):
+    """Append-only product change history (v0.7).
+
+    One row per changed field, with the old and new values, the
+    source (sync, csv, api), and a reference. Old rows are never
+    updated.
+    """
+
+    __tablename__ = "product_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    field_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="api")
+    reference_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class ProductReview(Base):
+    """A product review imported by the seller (v0.7).
+
+    Reviews come from CSV imports only in this version. No review
+    data is fetched from a marketplace, and no rating is invented.
+    """
+
+    __tablename__ = "product_reviews"
+    __table_args__ = (CheckConstraint("rating BETWEEN 1 AND 5", name="ck_review_rating"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(100), nullable=False, default="csv")
+    rating: Mapped[int] = mapped_column(nullable=False)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ResearchRun(Base):
+    """One product research run (v0.7)."""
+
+    __tablename__ = "research_runs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_research_run_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    trigger: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    scope_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    results_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProductResearchResult(Base):
+    """One stored research result (v0.7).
+
+    Dimension scores are 0 to 100 or null when the input was
+    unavailable. Missing inputs are listed in missing_data_json,
+    not hidden. The total score is the weighted mean over available
+    dimensions only.
+    """
+
+    __tablename__ = "product_research_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    research_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("research_runs.id"), nullable=True, index=True
+    )
+    demand_score: Mapped[float | None] = mapped_column(nullable=True)
+    sales_velocity: Mapped[float | None] = mapped_column(nullable=True)
+    trend_momentum: Mapped[float | None] = mapped_column(nullable=True)
+    competition_score: Mapped[float | None] = mapped_column(nullable=True)
+    supplier_match_score: Mapped[float | None] = mapped_column(nullable=True)
+    profitability_score: Mapped[float | None] = mapped_column(nullable=True)
+    risk_score: Mapped[float | None] = mapped_column(nullable=True)
+    confidence_score: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    total_score: Mapped[float | None] = mapped_column(nullable=True)
+    data_sources_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    missing_data_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    dimension_scores_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    evidence_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class ProductRanking(Base):
+    """One ranked product from a research run (v0.7)."""
+
+    __tablename__ = "product_rankings"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    research_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("research_runs.id"), nullable=True, index=True
+    )
+    research_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("product_research_results.id"), nullable=True
+    )
+    rank: Mapped[int] = mapped_column(nullable=False)
+    total_score: Mapped[float | None] = mapped_column(nullable=True)
+    dimension_scores_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    confidence_score: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProductWatchlist(Base):
+    __tablename__ = "product_watchlists"
+    __table_args__ = (UniqueConstraint("organization_id", "product_id", name="uq_watchlist_org_product"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class FeeRule(Base):
+    """A configurable marketplace or payment fee rule (v0.8).
+
+    No fee rate is seeded: the seller configures rates, or supplies
+    explicit fees per calculation. A rule is a percentage (basis
+    points) plus a flat minor-unit amount.
+    """
+
+    __tablename__ = "fee_rules"
+    __table_args__ = (
+        CheckConstraint("fee_type IN ('marketplace', 'payment')", name="ck_fee_rule_type"),
+        CheckConstraint("percent_bps BETWEEN 0 AND 10000", name="ck_fee_rule_bps"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    fee_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    percent_bps: Mapped[int] = mapped_column(nullable=False, default=0)
+    flat_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    category: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class TaxConfig(Base):
+    """Organization tax configuration (v0.8). One row per organization."""
+
+    __tablename__ = "tax_configs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_tax_config_org"),
+        CheckConstraint("rate_bps BETWEEN 0 AND 10000", name="ck_tax_rate_bps"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    rate_bps: Mapped[int] = mapped_column(nullable=False, default=0)
+    applies_to: Mapped[str] = mapped_column(String(30), nullable=False, default="selling_price")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class CurrencyRate(Base):
+    """A stored exchange rate, entered by the seller (v0.8).
+
+    No live FX feed exists in this version. A conversion with no
+    stored rate is unavailable, never guessed.
+    """
+
+    __tablename__ = "currency_rates"
+    __table_args__ = (UniqueConstraint("organization_id", "from_currency", "to_currency", name="uq_currency_rate"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    from_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    to_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    rate: Mapped[str] = mapped_column(String(50), nullable=False)
+    source: Mapped[str] = mapped_column(String(50), nullable=False, default="manual")
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProfitCalculation(Base):
+    """Append-only deterministic profit audit trail (v0.8).
+
+    Inputs, assumptions, and formula version are stored with every
+    result, so any figure can be recalculated and checked.
+    calculated_by is system, user, or agent, never a language model.
+    """
+
+    __tablename__ = "profit_calculations"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=True)
+    selling_price_minor: Mapped[int] = mapped_column(nullable=False)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    inputs_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    assumptions_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    formula_version: Mapped[str] = mapped_column(String(20), nullable=False, default="1")
+    gross_profit_minor: Mapped[int] = mapped_column(nullable=False)
+    net_contribution_minor: Mapped[int] = mapped_column(nullable=False)
+    total_cost_minor: Mapped[int] = mapped_column(nullable=False)
+    margin_bps: Mapped[int | None] = mapped_column(nullable=True)
+    roi_bps: Mapped[int | None] = mapped_column(nullable=True)
+    break_even_price_minor: Mapped[int | None] = mapped_column(nullable=True)
+    minimum_selling_price_minor: Mapped[int | None] = mapped_column(nullable=True)
+    calculated_by: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class ProfitScenario(Base):
+    """A pricing simulation stored with the same formulas (v0.8)."""
+
+    __tablename__ = "profit_scenarios"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    profit_calculation_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("profit_calculations.id"), nullable=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    inputs_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    result_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class InventoryAlert(Base):
+    """An inventory alert: stockout, overstock, or discrepancy (v0.9)."""
+
+    __tablename__ = "inventory_alerts"
+    __table_args__ = (
+        CheckConstraint("alert_type IN ('stockout', 'overstock', 'discrepancy')", name="ck_inventory_alert_type"),
+        CheckConstraint("status IN ('open', 'acknowledged', 'resolved')", name="ck_inventory_alert_status"),
+        CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_inventory_alert_severity"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    variant_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("product_variants.id"), nullable=True)
+    alert_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="warning")
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    quantity_on_hand: Mapped[int | None] = mapped_column(nullable=True)
+    days_of_inventory: Mapped[float | None] = mapped_column(nullable=True)
+    threshold_value: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ReorderRecommendation(Base):
+    """A reorder recommendation from recorded velocity (v0.9).
+
+    A recommendation exists only when velocity is known. The
+    formula and its inputs are stored with the row.
+    """
+
+    __tablename__ = "reorder_recommendations"
+    __table_args__ = (CheckConstraint("status IN ('open', 'ordered', 'dismissed')", name="ck_reorder_status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=True)
+    recommended_quantity: Mapped[int] = mapped_column(nullable=False)
+    velocity_per_day: Mapped[float | None] = mapped_column(nullable=True)
+    days_of_inventory: Mapped[float | None] = mapped_column(nullable=True)
+    lead_time_days: Mapped[int] = mapped_column(nullable=False, default=7)
+    safety_days: Mapped[int] = mapped_column(nullable=False, default=7)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SupplierAlert(Base):
+    """A supplier alert: price, availability, shipping, or discontinued candidate (v0.9)."""
+
+    __tablename__ = "supplier_alerts"
+    __table_args__ = (
+        CheckConstraint(
+            "alert_type IN ('price_increase', 'price_decrease', 'stock_out', "
+            "'stock_restored', 'shipping_change', 'discontinued_candidate')",
+            name="ck_supplier_alert_type",
+        ),
+        CheckConstraint("status IN ('open', 'acknowledged', 'resolved')", name="ck_supplier_alert_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=False, index=True)
+    supplier_product_id: Mapped[str] = mapped_column(String(300), nullable=False)
+    alert_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SupplierReliabilityScore(Base):
+    """A stored supplier reliability score with its components (v0.9).
+
+    A supplier with too little recorded history gets no score, not
+    a guessed score.
+    """
+
+    __tablename__ = "supplier_reliability_scores"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=False, index=True)
+    score: Mapped[float | None] = mapped_column(nullable=True)
+    components_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    records_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

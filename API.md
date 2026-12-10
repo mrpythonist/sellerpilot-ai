@@ -1,7 +1,7 @@
 # SellerPilot AI API
 
-Version: 0.3
-Status: Conventions plus the implemented v0.2 and v0.3 endpoints: health, auth, organizations, members, and stores. The remaining endpoints in section 3 are planned, not built.
+Version: 0.9
+Status: Conventions plus the implemented v0.2 to v0.9 endpoints: health, auth, organizations, members, stores, integrations and webhooks, products, research, inventory, profit, and suppliers. The remaining endpoints in section 3 are planned, not built.
 
 Base URL in development: `http://localhost:8000`
 Base path: `/api/v1`
@@ -169,20 +169,35 @@ Built in v0.4 to v0.6:
 
 ### 3.4 Products
 
-- `GET /api/v1/products` - list products, with search and filters for category, store, supplier, and status. Read-only sync path built in v0.5; full product features are v0.7.
-- `GET /api/v1/products/{product_id}` - get a product with variants, images, mappings, and history. Read-only sync path built in v0.5; full product features are v0.7.
-- `POST /api/v1/products` - create a product manually. Not built; v0.7.
-- `PATCH /api/v1/products/{product_id}` - update a product. Not built; v0.7.
-- `GET /api/v1/products/{product_id}/research` - list research results for a product. Not built; v0.7.
-- `POST /api/v1/products/{product_id}/watchlist` - add a product to the watchlist. Not built; v0.7.
-- `DELETE /api/v1/products/{product_id}/watchlist` - remove a product from the watchlist. Not built; v0.7.
+Built in v0.7:
+
+- `GET /api/v1/products` - list products, with search and filters for category, brand, status, GTIN, store, supplier, and watchlist, with sort and pagination.
+- `GET /api/v1/products/{product_id}` - get a product with variants, images, marketplace and supplier mappings, history, and inventory levels.
+- `POST /api/v1/products` - create a product manually. GTIN is validated with a check digit; a duplicate SKU returns 409. Manager role or above.
+- `PATCH /api/v1/products/{product_id}` - update a product. Changed fields are recorded in product history. Manager role or above.
+- `DELETE /api/v1/products/{product_id}` - soft delete a product. Manager role or above.
+- `GET /api/v1/products/{product_id}/duplicates` - duplicate candidates by GTIN, SKU, or title similarity.
+- `POST /api/v1/products/{product_id}/merge` - merge a duplicate product into this one, re-pointing its listings, movements, reviews, and variants.
+- `POST /api/v1/products/{product_id}/variants` - add a variant.
+- `POST /api/v1/products/{product_id}/images` - add an image by URL.
+- `POST /api/v1/products/{product_id}/images/upload` - upload an image (5 MB limit). The image is hashed with a deterministic average hash for similarity matching.
+- `GET /api/v1/products/{product_id}/images/similar` - images similar to this product's hashed images.
+- `GET /api/v1/products/{product_id}/supplier-matches` - supplier matches from stored records, by GTIN, SKU, title, or text similarity.
+- `POST /api/v1/products/{product_id}/watchlist` - add a product to the watchlist. Built in v0.7.
+- `DELETE /api/v1/products/{product_id}/watchlist` - remove a product from the watchlist. Built in v0.7.
+- `POST /api/v1/products/import` - import a CSV of products, inventory, or reviews. Form fields: `import_type`, `store_id` (inventory only), `file`. 5,000 row and 1 MB limits, per-row validation. Built in v0.7.
+- `GET /api/v1/products/listings` and `GET /api/v1/products/orders` - read-only lists of synced listings and orders. Built in v0.5.
 
 ### 3.5 Product research
 
-- `POST /api/v1/research/runs` - start a research run. Body: category, filters, store id. Returns a run id.
+Built in v0.7. Research is computed from stored data only: synced orders and listings, imported reviews, supplier records, profit calculations, and inventory levels. A dimension with no data is null and listed in missing data, never guessed.
+
+- `POST /api/v1/research/runs` - start a research run. Body: category, provider, store id, product ids. Returns a run id and results count. Operator role or above.
 - `GET /api/v1/research/runs/{run_id}` - get a research run with its results.
-- `GET /api/v1/research/results` - list research results, ranked, with filters.
-- `GET /api/v1/research/results/{result_id}` - get one result with its explainable ranking, scores, sources, and missing data.
+- `GET /api/v1/research/results` - list research results, ranked by total score, with filters for run id and product id.
+- `GET /api/v1/research/results/{result_id}` - get one result with its explainable ranking, dimension scores, evidence, sources, and missing data.
+- `GET /api/v1/research/rankings` - list rankings for the latest completed run, or for a run id.
+- `GET /api/v1/research/trends` - category trends from the organization's own stored listings and orders. Labelled as not a live marketplace feed.
 
 ### 3.6 Listings
 
@@ -197,24 +212,41 @@ Built in v0.4 to v0.6:
 
 ### 3.7 Inventory
 
-- `GET /api/v1/inventory` - inventory dashboard data: levels, velocity, days of inventory, stockout risks, overstock.
+Built in v0.9. Velocity is computed from orders in the last 30 days; with no orders, velocity and days of inventory are unavailable, never invented.
+
+- `GET /api/v1/inventory` - inventory dashboard data: levels, velocity, days of inventory, stockout risks, overstock, and totals.
 - `GET /api/v1/inventory/{product_id}` - inventory detail for a product, with movement history.
 - `GET /api/v1/inventory/alerts` - inventory alerts: stockout, overstock, discrepancy.
-- `POST /api/v1/inventory/reorder-recommendations` - request a reorder recommendation for a product or store.
+- `POST /api/v1/inventory/alerts/{alert_id}/resolve` - resolve an alert. Operator role or above.
+- `POST /api/v1/inventory/recompute` - recompute alerts idempotently. Operator role or above.
+- `GET /api/v1/inventory/reorder-recommendations` - list reorder recommendations.
+- `POST /api/v1/inventory/reorder-recommendations` - request reorder recommendations for a product or store. Operator role or above.
+- `POST /api/v1/inventory/{product_id}/adjust` - manual stock adjustment, recorded as a movement with reason `adjustment`.
 
 ### 3.8 Profit
 
-- `POST /api/v1/profit/calculate` - calculate profit for a product, store, and supplier. Body: selling price, costs, fees, shipping, tax, advertising, return allowance. Returns gross profit, net contribution, margin, ROI, break even price, and the calculation audit trail.
+Built in v0.8. All figures are deterministic, from formula version 1 in `app/intelligence/profit.py`. No language model invents a profit figure.
+
+- `POST /api/v1/profit/calculate` - calculate profit for a product, store, and supplier. Body: selling price, costs, fees, shipping, tax, advertising, return allowance, optional provider for fee rules. Returns gross profit, net contribution, margin, ROI, break even price, minimum selling price, inputs, assumptions, and formula version.
 - `GET /api/v1/profit/calculations/{calculation_id}` - get a stored calculation with its inputs, assumptions, and formula.
-- `GET /api/v1/products/{product_id}/profit-history` - profit history for a product.
-- `POST /api/v1/profit/simulate` - simulate a pricing change with the same formulas.
-- `GET /api/v1/profit/compare` - compare suppliers on profit for a product.
+- `GET /api/v1/profit/history` - profit history, with an optional product id filter.
+- `POST /api/v1/profit/simulate` - simulate pricing changes with the same formulas.
+- `GET /api/v1/profit/compare` - compare suppliers on profit for a product, sorted by net contribution.
+- `GET /api/v1/profit/fee-rules` and `POST /api/v1/profit/fee-rules` - list and create fee rules per provider and fee type.
+- `GET /api/v1/profit/tax-config` and `PUT /api/v1/profit/tax-config` - get and set the organization tax configuration.
+- `GET /api/v1/profit/currency-rates` and `POST /api/v1/profit/currency-rates` - list and store exchange rates.
+- `POST /api/v1/profit/convert` - convert an amount using a stored rate only. No stored rate returns 404; the conversion is never estimated.
 
 ### 3.9 Suppliers
 
 - `GET /api/v1/suppliers` - list suppliers. Built in v0.6.
 - `POST /api/v1/suppliers` - create a supplier. Built in v0.6.
-- `GET /api/v1/suppliers/{supplier_id}` - get a supplier with catalog, price history, availability, and reliability score. Built in v0.6; reliability score is not built yet.
+- `GET /api/v1/suppliers/{supplier_id}` - get a supplier with catalog, price history, availability, and reliability score. Built in v0.6; reliability score built in v0.9.
+- `GET /api/v1/suppliers/{supplier_id}/reliability` - get the latest reliability score, computed from the last 90 days of price and availability history. No score below 5 records. Built in v0.9.
+- `POST /api/v1/suppliers/{supplier_id}/reliability` - refresh the reliability score and flag discontinued candidates. Built in v0.9.
+- `GET /api/v1/suppliers/{supplier_id}/alerts` - list supplier alerts: price increase and decrease, stock out and restored, shipping change, discontinued candidate. Built in v0.9.
+- `GET /api/v1/suppliers/{supplier_id}/price-history` - list price history. Built in v0.6.
+- `GET /api/v1/suppliers/{supplier_id}/availability-history` - list availability history. Built in v0.6.
 - `PATCH /api/v1/suppliers/{supplier_id}` - update a supplier. Built in v0.6.
 - `POST /api/v1/suppliers/{supplier_id}/import` - import a CSV catalog, price, or availability file. Built in v0.6. 5,000 row and 1 MB limits, per-row validation.
 - `GET /api/v1/suppliers/{supplier_id}/products` - list supplier products. Built in v0.6.
