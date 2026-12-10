@@ -484,3 +484,48 @@ class CompetitorTrackingCreateIn(BaseModel):
     provider: str = Field(min_length=1, max_length=30)
     provider_listing_id: str = Field(min_length=1, max_length=300)
     enabled: bool = True
+
+
+class AutomationRuleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    trigger_type: str = Field(min_length=1, max_length=40)
+    enabled: bool = True
+    priority: int = Field(default=50, ge=0, le=100)
+    condition_json: dict = Field(default_factory=dict)
+    action_json: dict = Field(default_factory=dict)
+
+
+class AutomationRuleUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    trigger_type: str | None = Field(default=None, min_length=1, max_length=40)
+    enabled: bool | None = None
+    priority: int | None = Field(default=None, ge=0, le=100)
+    condition_json: dict | None = None
+    action_json: dict | None = None
+
+
+class AutomationEventIn(BaseModel):
+    event_type: str = Field(min_length=1, max_length=40)
+    source_type: str = Field(default="manual", min_length=1, max_length=40)
+    source_id: str | None = Field(default=None, max_length=200)
+    payload: dict = Field(default_factory=dict)
+
+
+class WorkflowRunIn(BaseModel):
+    workflow_name: str = Field(min_length=1, max_length=60)
+    trigger: str = Field(default="manual", min_length=1, max_length=40)
+    inputs: dict = Field(default_factory=dict)
+
+
+class PurchaseOrderCreateIn(BaseModel):
+    product_id: uuid.UUID
+    store_id: uuid.UUID
+    supplier_id: uuid.UUID | None = None
+    quantity: int | None = Field(default=None, ge=1)
+    unit_cost_minor: int | None = Field(default=None, ge=0)
+
+
+class AutomationSettingsIn(BaseModel):
+    enabled: bool | None = None
+    auto_execute_limit_minor: int | None = Field(default=None, ge=0)
+    notify_on_decision: bool | None = None

@@ -2,6 +2,26 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.1.2] - 2026-12-11
+
+### Added
+
+- v1.1 Automation and Decision Engine: shared decision engine that creates a persistent decision with trigger, evidence, data sources, analysis, recommendation, confidence with its reason, estimated financial impact, risk, required permission, execution status, and verification result, plus an approval when a state change is needed; business rule engine with JSON conditions (`field`, `op`, `value`, `all`, `any`, `not`) where a missing field never matches; trigger based, scheduled, and event driven workflows with a shared correlation id across delegated agent runs; agent collaboration and cross-agent task delegation through the Phase 4 engine; decision confidence from the share of expected evidence present; financial impact estimation from the deterministic profit module only; risk evaluation; policy enforcement through the permission engine at execution time; human approval centre extended to workflow approvals; execution history and execution verification; emergency stop enforcement; automation configuration with an auto-execute limit that defaults to zero. Reference workflow: supplier price increase, with supplier detection, profit recalculation, competitor price check, decision with alternatives (keep, switch, raise price), recommendation, approved execution, and verification.
+- v1.1.1 Autonomous Inventory Operations: stock threshold triggers from the Phase 3 evaluation, reorder forecasting with the Phase 3 formula, supplier comparison by stored price then reliability, purchase recommendations with expected margin from the deterministic profit module, purchase order generation, spending limit enforcement re-checked at execution, approval based ordering, and purchase status monitoring with receiving that records an inventory movement and updates stored levels. An ordered purchase order is a record inside SellerPilot; no adapter contacts a supplier.
+- v1.1.2 Autonomous Listing Operations: scheduled listing analysis with the Phase 4 deterministic scorer, listing quality monitoring with stored scores, competitor price comparison from stored snapshots, listing change recommendations as drafts, approval based listing updates, change verification by re-scoring, and rollback as a restoring draft (no provider supports a rollback endpoint).
+- Alembic migration 0005: 7 new tables (automation_rules, automation_events, automation_settings, workflow_runs, workflow_steps, purchase_orders, purchase_order_items), with row level security on the five tenant tables in PostgreSQL.
+- Celery tasks: `run_automation_workflow`, `run_inventory_threshold_check` (one reorder workflow per low level), `run_scheduled_listing_analysis`, and `process_automation_event_task`. Beat wiring for the schedules is deployment, as in Phase 4.
+- Frontend `/automations` page (workflow runs with steps, rule management, events, automation settings, emergency stop state) and `/purchase-orders` page (order list with submit, receive, and cancel), plus dashboard links. The Approval Centre now routes workflow approvals (no agent run) to the automation approval endpoints. All pages show real stored data only.
+- Decision record: docs/decisions/0009-automation-decision-engine.md.
+
+### Known limitations
+
+- No LLM API key exists, so workflows run with the stub provider only; no live model call has been made.
+- No adapter supports listing publishing, price updates, message sending, or marketplace cancel and refund actions, so approved attempts are recorded as not supported and the listing is left unchanged.
+- No adapter contacts a supplier, so an ordered purchase order must be sent by the seller outside the system.
+- Rollback is a restoring draft only; no provider supports a rollback endpoint.
+- The LangGraph checkpointer is in-memory per process; the database rows are the durable record.
+
 ## [1.0.5] - 2026-12-10
 
 ### Added

@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 1.0.5
-Date: 2026-12-10
+Version: 1.1.2
+Date: 2026-12-11
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 4 (v1.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, and v1.0.5) complete locally, build and verify only, except one v1.0.4 item (see below). Nothing has been pushed to GitHub in this phase yet. Remote head is still 80cd6d4f (Phase 3).
+Status: Phase 5 (v1.1, v1.1.1, and v1.1.2) complete locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 9262f9ee (Phase 4).
 
 ## What v0.1 was
 
@@ -241,6 +241,57 @@ Order Operations Agent, 12 of 12 items:
 - Authorized action execution: after approval, the engine marks exceptions in progress with the approved resolution recorded. Marketplace cancellation and refund actions are not executed by any adapter, because no adapter supports them.
 - Resolution verification: the verify node re-reads the exception rows after execution and records whether the state change held.
 
+## What is done in v1.1
+
+Automation and Decision Engine, 16 of 16 items:
+
+- Shared decision engine: `apps/api/app/automation/decisions.py` creates a persistent decision with trigger, evidence, data sources, analysis, recommendation, confidence with its reason, estimated financial impact, risk, required permission, execution status, and verification result, plus an approval when a state change is needed. Financial impact is calculated by the caller with the deterministic profit module; the engine only stores it.
+- Business rule engine: `apps/api/app/automation/rules.py` evaluates JSON conditions (`field`, `op`, `value`, with `all`, `any`, and `not`). A missing field never matches. A rule only starts a workflow; it never executes a state change.
+- Trigger-based workflows: events are stored first in `automation_events` and deduped on a hash of organization, event type, source, and payload, so the same imported event never starts the same workflow twice. Matching enabled rules start their workflows.
+- Scheduled workflows: Celery tasks `run_automation_workflow`, `run_inventory_threshold_check`, `run_scheduled_listing_analysis`, and `process_automation_event_task`. Beat wiring for the schedules is a deployment concern, as in Phase 4.
+- Event-driven workflows: `POST /api/v1/automation/events` records and processes an event; `POST /api/v1/automation/events/{id}/process` reprocesses a stored event. An event that matches no rule is marked processed with that noted, not an error.
+- Agent collaboration: workflow steps delegate to agents through the Phase 4 engine with trigger `agent_handoff`, and every step in a run shares one correlation id.
+- Cross-agent task delegation: the supplier price increase workflow delegates to Supplier Intelligence, Profit Intelligence, and Competitor Intelligence in sequence, then the decision engine evaluates the alternatives.
+- Decision confidence: the share of expected evidence that is present; missing evidence lowers confidence and is named in the reason.
+- Financial impact estimation: from the deterministic profit module only, for example the 30-day impact of a supplier price change from velocity times the net change per unit. When velocity is unavailable the impact is recorded as not calculable.
+- Risk evaluation: deterministic risk text from the missing data and adapter limits, for example a raised price above every tracked competitor price.
+- Policy enforcement: the permission check runs again at execution time with approval granted, so a spending limit or an emergency stop still blocks an approved action. Tests prove both.
+- Human approval center: the Approval Centre page now routes workflow approvals (no agent run) to the automation approval endpoints, and agent-run approvals to the existing endpoints. Workflow approvals are decided through `POST /api/v1/automation/approvals/{id}/approve|reject`, which executes the workflow's approved action.
+- Execution history: every execution, denial, and not supported outcome is written to `execution_history` with its decision and approval.
+- Execution verification: `GET /api/v1/automation/workflows/{id}/verify` re-reads the decision and its execution history. A decision that needs no action gets a verified execution history row with result `none_required`, so verification can tell it apart from never executed.
+- Emergency stop: the existing emergency stop blocks workflow execution through the permission check, and the `/automations` page shows its state.
+- Automation configuration: `GET` and `PATCH /api/v1/automation/config` with a master enabled switch and an auto-execute limit that defaults to zero minor units, meaning nothing executes without a human approval. Raising the limit never bypasses the permission engine or the emergency stop.
+- Reference workflow, verified end to end with seeded stored data: supplier price 4000 to 5000, selling price 10000, 2 units a day for 30 days, competitor price 9500. The workflow completes with a keep-supplier decision: old net 6000, new net 5000, 30-day impact -60000 minor units, confidence 1.0, verified. Two more paths are verified: cost 11000 with an alternative supplier at 3800 recommends a switch, and approving it updates the stored supplier mapping, verified by re-reading; cost 11000 with an alternative supplier at 4500 recommends raising the price to 10600, and approving it is recorded as not supported with the listing unchanged.
+
+## What is done in v1.1.1
+
+Autonomous Inventory Operations, 8 of 8 items:
+
+- Stock threshold triggers: the workflow checks stored levels with the Phase 3 evaluation, and the Celery task starts one reorder workflow per low level.
+- Reorder forecasting: the Phase 3 formula, target stock for lead time plus 7 safety days minus available.
+- Supplier comparison: mapped suppliers compared by latest stored price, then reliability. A supplier with no stored price is not listed, never guessed.
+- Purchase recommendation: level analysis, forecast, supplier comparison, and expected margin from the deterministic profit module, stored on the workflow decision.
+- Purchase request generation: `POST /api/v1/automation/purchase-orders` creates a draft from a recommendation, with unit cost from the stored supplier price.
+- Spending limit enforcement: re-checked at execution time. A test sets a 1000 minor unit limit on a 104000 minor unit order and proves the approval does not execute it.
+- Approval-based ordering: the agent recommends and prepares, the seller approves, only then is the order marked ordered. An ordered purchase order is a record inside SellerPilot; no adapter contacts a supplier, so the seller sends the order outside the system.
+- Purchase status monitoring: draft, pending approval, approved, ordered, received, cancelled, with receiving that records an inventory movement with reason `purchase` and updates the stored level. A test orders 26 units and receives them, taking available stock from 2 to 28.
+
+## What is done in v1.1.2
+
+Autonomous Listing Operations, 7 of 7 items:
+
+- Scheduled listing analysis: the workflow scores listings with the Phase 4 deterministic scorer and stores each score.
+- Listing quality monitoring: scores below the threshold of 70 get a change draft built from stored product fields.
+- Competitor price comparison: fresh snapshots are captured from stored listings for each enabled tracking and compared with our stored listing price for the same product. A tracking with no stored listing is reported as unavailable.
+- Listing change recommendations: drafts with suggested title, description, keywords, and attributes, waiting for approval.
+- Approval-based listing updates: an approved publish is attempted through the store adapter. No adapter supports publishing yet, so the attempt is recorded as not supported, the draft is marked `publish_failed`, and the listing is left unchanged. A test proves all three.
+- Change verification: the listing is re-scored from stored data after the attempt, and the decision is marked unverified when the publish was not supported, matching the Phase 4 listing agent.
+- Rollback or recovery workflows where supported: no provider supports a rollback endpoint, so rollback is a new draft restoring the listing's current title and description, which must be approved and published like any other change. `POST /api/v1/automation/listings/drafts/{id}/rollback` creates it, and the limitation is stated in the response, the docs, and the decision record.
+
+## Decisions settled in Phase 5
+
+- Automation and decision engine: workflows delegate through the Phase 4 engine with a shared correlation id; the shared decision engine stores financial impact calculated by the caller with the deterministic profit module and never invents it; rules only start workflows; events are deduped; a supplier switch changes our own stored mappings; a decision that needs no action still gets a verified execution history row; workflow approvals are separate from agent-run approvals; the auto-execute limit defaults to zero. See docs/decisions/0009-automation-decision-engine.md.
+
 ## Decisions settled in Phase 4
 
 - Agent orchestration with LangGraph and LiteLLM: seven-node state graph per workflow agent, in-memory checkpointer with a database resume fallback, stub provider when no key is configured, deterministic agents running Phase 3 modules directly, `agent_id` storing the registered agent name, permission check order (emergency stop, permission level, spending limit, approval), and adapter publish/send methods raising NotSupportedError until a live test account verifies them. See docs/decisions/0008-agent-orchestration.md.
@@ -264,6 +315,14 @@ Order Operations Agent, 12 of 12 items:
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 5
+
+- Backend test suite: 15 new tests in `tests/test_phase5.py`, all passing against SQLite. They cover the rule condition operators (`all`, `any`, `not`, missing field, unknown operator), rule CRUD with an unknown workflow rejected, automation config defaults and update, the supplier price increase reference workflow end to end on seeded stored data (keep supplier at cost 5000 with old net 6000, new net 5000, competitor price 9500, 30-day impact -60000, confidence 1.0, verified, and duplicate event deduped), the switch path at cost 11000 with an alternative supplier at 3800 (approved, mapping updated, verified by re-reading), the raise price path at cost 11000 with an alternative supplier at 4500 (approved, recorded as not supported, listing unchanged), approval rejection stopping the action, unknown workflow rejected, the inventory reorder workflow (26 units at 4000 minor units, total 104000, approved, ordered, received, available stock 2 to 28), a spending limit of 1000 blocking a 104000 order at execution, purchase order cancel rules, an emergency stop blocking purchase execution, the listing optimization workflow (draft prepared for a score of 45, approved publish recorded as not supported with the draft marked `publish_failed` and the listing unchanged, rollback draft restoring the current title), no listing changes needed, and workflow cancel rejecting the pending approval.
+- Alembic migration 0005: upgrade to head and downgrade to 0004 and back, run against a live PostgreSQL 16 database (`sellerpilot_test` database on localhost). After upgrade: 72 tables, revision 0005, with the 7 new Phase 5 tables, and row level security enabled on all five Phase 5 tenant tables (`automation_rules`, `automation_events`, `automation_settings`, `workflow_runs`, `purchase_orders`). Downgrade to 0004 left 0 Phase 5 tables, then upgrade back to head returned to 0005 with 72 tables. The SQLite migration test in the suite covers the same upgrade and downgrade path and the 7 new table names.
+- Full clean run after the ruff format pass: backend pytest 135 passed, 0 failed, in 389.72s against SQLite (test file database per session), including the 15 Phase 5 tests. Frontend typecheck passed with no errors, ESLint passed with no warnings or errors, and the production build passed with 19 static pages, including the new /automations and /purchase-orders pages. Note: an earlier full-suite run was discarded because a second pytest session started by mistake shared test.db and polluted the results; the clean run above was a single session only.
+- Ruff: check and format both pass on the backend (app and tests), including the new automation package, router, tasks, schemas, models, migration, and Phase 5 tests.
+- Four real bugs were found by the new tests and fixed during verification: the `Approval` model field is `action_payload_json`, not `action_payload`, and it has no `requested_by_user_id` column, so the decision engine now uses the correct field names; `Product` has no `currency_code` column, so purchase order currency comes from the listing; the workflow executor read `approval.action_payload` instead of `action_payload_json`; and a not supported publish was first recorded as verified because the listing was unchanged, which contradicted the Phase 4 publish endpoint, so it is now recorded as unverified, matching Phase 4.
 
 ## Verification actually run in Phase 4
 
@@ -331,12 +390,16 @@ Order Operations Agent, 12 of 12 items:
 - The langgraph stack has 6 known pip-audit advisories (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240) whose fixes need langgraph 1.x, currently a release candidate, and checkpoint 3.x/4.x. They are not upgraded in this phase; see docs/decisions/0008-agent-orchestration.md.
 - The agent checkpointer is in-memory per process. The database rows are the durable record, and resume falls back to them when no checkpoint exists, but the fallback path is not covered by a restart test.
 - Customer message synchronization is not built (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data. Publishing a listing draft and sending a customer message are also not supported by any adapter yet; approved attempts are recorded as not supported.
+- No adapter contacts a supplier (v1.1.1): an ordered purchase order is a record inside SellerPilot, and the seller sends the order outside the system. No adapter supports price updates either, so an approved price change is recorded as not supported.
+- Rollback is a restoring draft only (v1.1.2): no provider supports a rollback endpoint.
 
 ## Next version
 
-v1.1, Automation and Decision Engine. Planned work: shared decision engine, business rule engine, trigger based workflows, scheduled workflows, event driven workflows, agent collaboration, cross agent task delegation, decision confidence, financial impact estimation, risk evaluation, policy enforcement, human approval center, execution history, execution verification, emergency stop, and automation configuration. See ROADMAP.md.
+v1.2, SaaS Business Engine. Planned work: plans and pricing, Stripe billing, usage metering, and the customer-facing business features in ROADMAP.md. See ROADMAP.md.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
+
+Phase 5 is complete: v1.1 16 of 16, v1.1.1 8 of 8, v1.1.2 7 of 7, all with evidence above. No Phase 5 item is left unticked.
 
 The one unticked Phase 4 item is customer message synchronization (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data.
 

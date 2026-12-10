@@ -47,7 +47,7 @@ A workflow that cannot verify its result is recorded as unverified. It is not re
 
 ### 1.4 MVP scope
 
-The MVP is complete at v1.0.5. It includes:
+The MVP is complete at v1.1.2. It includes:
 
 - v0.2 and v0.3: monorepo, auth, multi-tenancy, RBAC, audit logging.
 - v0.4: integration framework, adapter interface, OAuth, secure credential storage, token refresh, rate limits, webhooks, retries, idempotency, CSV import, capability registry.
@@ -58,8 +58,9 @@ The MVP is complete at v1.0.5. It includes:
 - v0.9: inventory and supplier intelligence.
 - v1.0: LangGraph agent infrastructure with shared context, persistent execution, tracing, timeouts, retries, and human approval interrupts.
 - v1.0.1 to v1.0.5: Product Research, Competitor Intelligence, Listing Optimization, Customer Support, and Order Operations agents as working agents with approval workflows.
+- v1.1 to v1.1.2: automation and decision engine with multi-agent workflows, a business rule engine, purchase orders with approval based ordering, and autonomous listing operations.
 
-Post MVP work is v1.1 automation and decision engine, v1.2 billing and reporting, v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise.
+Post MVP work is v1.2 billing and reporting, v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise.
 
 Amazon, supplier live APIs, advanced forecasting, beta, and launch are not MVP. They are later versions, and their acceptance depends on real accounts and real sellers, which are Aqib only.
 

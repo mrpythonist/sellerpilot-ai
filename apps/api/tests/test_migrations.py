@@ -88,6 +88,13 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         "competitor_trackings",
         "competitor_snapshots",
         "support_templates",
+        "automation_rules",
+        "automation_events",
+        "automation_settings",
+        "workflow_runs",
+        "workflow_steps",
+        "purchase_orders",
+        "purchase_order_items",
     ):
         assert expected in tables, f"missing table {expected}"
     with engine.connect() as conn:
@@ -123,6 +130,13 @@ def test_migration_upgrade_and_downgrade(tmp_path):
     assert "agent_runs" not in remaining
     assert "listing_drafts" not in remaining
     assert "competitor_snapshots" not in remaining
+    assert "workflow_runs" not in remaining
+    assert "workflow_steps" not in remaining
+    assert "purchase_orders" not in remaining
+    assert "purchase_order_items" not in remaining
+    assert "automation_rules" not in remaining
+    assert "automation_events" not in remaining
+    assert "automation_settings" not in remaining
     assert "profit_calculations" in remaining
     command.downgrade(alembic_cfg, "0002")
     inspector = inspect(engine)

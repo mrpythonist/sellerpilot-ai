@@ -176,3 +176,125 @@ def run_scheduled_research(self, organization_id: str):
     except Exception as exc:
         logger.error("scheduled research failed", extra={"organization_id": organization_id})
         raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def run_automation_workflow(self, organization_id: str, workflow_name: str, inputs: dict | None = None):
+    """Run one automation workflow in the worker (v1.1).
+
+    Workflows only recommend until a human approves, so a worker run
+    is safe to retry: it records its decision and waits for approval
+    rather than executing a state change.
+    """
+    import uuid
+
+    from .automation import run_workflow
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("automation workflow has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        run = run_workflow(db, org, workflow_name, trigger="schedule", inputs=inputs or {})
+        db.commit()
+        return {"status": run.status, "workflow_run_id": str(run.id), "workflow_name": workflow_name}
+    except Exception as exc:
+        logger.error("automation workflow failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def run_inventory_threshold_check(self, organization_id: str):
+    """Check stock thresholds and start one reorder workflow per low item (v1.1.1).
+
+    One workflow per low product and store keeps each decision
+    traceable to one purchase order. A store with nothing below
+    threshold starts no workflow.
+    """
+    import uuid
+
+    from .automation import run_workflow
+    from .automation.inventory_ops import check_stock_thresholds
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("inventory check has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        low = check_stock_thresholds(db, org)
+        runs = []
+        for item in low:
+            run = run_workflow(
+                db,
+                org,
+                "inventory_reorder",
+                trigger="schedule",
+                inputs={"product_id": item["product_id"], "store_id": item["store_id"]},
+            )
+            runs.append(str(run.id))
+        db.commit()
+        return {"status": "ok", "low_levels": len(low), "workflow_runs": runs}
+    except Exception as exc:
+        logger.error("inventory threshold check failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def run_scheduled_listing_analysis(self, organization_id: str):
+    """Run the scheduled listing optimization workflow (v1.1.2).
+
+    The workflow scores listings, prepares drafts for the ones below
+    the quality threshold, and waits for approval. Beat wiring for
+    the schedule is a deployment concern, not a code change here.
+    """
+    import uuid
+
+    from .automation import run_workflow
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("listing analysis has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        run = run_workflow(db, org, "listing_optimization", trigger="schedule", inputs={})
+        db.commit()
+        return {"status": run.status, "workflow_run_id": str(run.id)}
+    except Exception as exc:
+        logger.error("scheduled listing analysis failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def process_automation_event_task(self, organization_id: str, event_id: str):
+    """Process one stored automation event in the worker (v1.1).
+
+    The event is matched against enabled rules, and each matching
+    rule starts its workflow. A duplicate event is never processed
+    twice: record_event dedupes on the event key.
+    """
+    import uuid
+
+    from .automation import process_event
+    from .models import AutomationEvent, Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        event = db.get(AutomationEvent, uuid.UUID(event_id))
+        if org is None or event is None:
+            logger.error("automation event has no organization or event", extra={"event_id": event_id})
+            return {"status": "missing"}
+        if event.status == "processed":
+            return {"status": "already_processed", "event_id": str(event.id)}
+        runs = process_event(db, org, event)
+        db.commit()
+        return {"status": event.status, "event_id": str(event.id), "workflow_runs": [str(run.id) for run in runs]}
+    except Exception as exc:
+        logger.error("automation event processing failed", extra={"event_id": event_id})
+        raise self.retry(exc=exc)

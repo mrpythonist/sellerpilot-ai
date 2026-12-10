@@ -139,7 +139,7 @@ Acceptance: the agent can detect and coordinate resolution of order exceptions.
 
 ### v1.1 - Automation and Decision Engine
 
-Status: not started.
+Status: done, 2026-12-11 (16 of 16 items).
 
 Shared decision engine, business rule engine, trigger based workflows, scheduled workflows, event driven workflows, agent collaboration, cross agent task delegation, decision confidence, financial impact estimation, risk evaluation, policy enforcement, human approval center, execution history, execution verification, emergency stop, automation configuration. Example automation: supplier price increase, profit recalculation, competitor price check, decision, seller recommendation, authorized execution, verification.
 
@@ -147,13 +147,13 @@ Acceptance: multiple agents can collaborate to resolve real business situations 
 
 ### v1.1.1 - Autonomous Inventory Operations
 
-Status: not started.
+Status: done, 2026-12-11 (8 of 8 items).
 
 Stock threshold triggers, reorder forecasting, supplier comparison, purchase recommendation, purchase request generation, spending limit enforcement, approval based ordering, purchase status monitoring.
 
 ### v1.1.2 - Autonomous Listing Operations
 
-Status: not started.
+Status: done, 2026-12-11 (7 of 7 items).
 
 Scheduled listing analysis, listing quality monitoring, competitor price comparison, listing change recommendations, approval based listing updates, change verification, rollback or recovery workflows where supported.
 

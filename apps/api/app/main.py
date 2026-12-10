@@ -12,6 +12,7 @@ from .middleware import SecurityMiddleware
 from .routers import (
     agents,
     auth,
+    automation,
     competitors,
     decisions,
     health,
@@ -32,7 +33,7 @@ from .routers import (
 
 configure_logging(settings.log_level)
 
-app = FastAPI(title="SellerPilot AI", version="1.0.5", docs_url="/docs", redoc_url="/redoc")
+app = FastAPI(title="SellerPilot AI", version="1.1.2", docs_url="/docs", redoc_url="/redoc")
 
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(
@@ -57,6 +58,7 @@ app.include_router(inventory.router)
 app.include_router(agents.router)
 app.include_router(decisions.router)
 app.include_router(permissions.router)
+app.include_router(automation.router)
 app.include_router(listings.router)
 app.include_router(orders.router)
 app.include_router(support.router)

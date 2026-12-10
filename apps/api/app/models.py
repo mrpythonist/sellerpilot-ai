@@ -1489,3 +1489,223 @@ class SupportTemplate(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 (v1.1): automation, workflows, purchase orders
+# ---------------------------------------------------------------------------
+
+
+class AutomationRule(Base):
+    """A business rule that starts a workflow when an event matches (v1.1).
+
+    The condition is a small JSON expression evaluated against the event
+    context: {"field": "price_change_pct", "op": ">=", "value": 5},
+    or {"all": [...]}, {"any": [...]}, or {"not": {...}}.
+    The action names a workflow in the registry plus static inputs.
+    A rule never executes a state change itself; it only starts a
+    workflow, and the workflow only recommends until a human approves.
+    """
+
+    __tablename__ = "automation_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "trigger_type in ('supplier_price_change', 'stock_threshold', 'listing_quality', "
+            "'competitor_price_change', 'order_exception', 'schedule')",
+            name="ck_automation_rule_trigger",
+        ),
+        CheckConstraint("priority >= 0 and priority <= 100", name="ck_automation_rule_priority"),
+        UniqueConstraint("organization_id", "name", name="uq_automation_rule_org_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    trigger_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    priority: Mapped[int] = mapped_column(nullable=False, default=50)
+    condition_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    action_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class AutomationEvent(Base):
+    """A stored event that can trigger workflows (v1.1).
+
+    Events come from stored data only: a supplier price import, an
+    inventory level change, a scheduled run, or a seeded test event.
+    The dedupe key stops the same imported event from starting the same
+    workflow twice. Nothing here is live marketplace data.
+    """
+
+    __tablename__ = "automation_events"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "dedupe_key", name="uq_automation_event_org_dedupe"),
+        CheckConstraint("status in ('pending', 'processed', 'failed', 'skipped')", name="ck_automation_event_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(40), nullable=False, default="manual")
+    source_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    dedupe_key: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AutomationSettings(Base):
+    """Per-organization automation configuration (v1.1).
+
+    enabled is the master switch for starting new workflows. The
+    auto-execute limit is in minor units and defaults to zero, which
+    means nothing executes without a human approval: every state
+    change still goes through the permission check and the Approval
+    Centre. Raising the limit never bypasses the permission engine or
+    the emergency stop.
+    """
+
+    __tablename__ = "automation_settings"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_automation_settings_org"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    auto_execute_limit_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    notify_on_decision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class WorkflowRun(Base):
+    """One run of a multi-agent workflow (v1.1).
+
+    A workflow delegates steps to agents through the Phase 4 engine and
+    shares one correlation_id across every delegated agent run, so the
+    whole collaboration is traceable. The run records its trigger,
+    inputs, the decision it produced, and its final status. A run
+    waiting for a human approval is waiting_approval, never running.
+    """
+
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('running', 'waiting_approval', 'completed', 'failed', 'rejected', 'cancelled')",
+            name="ck_workflow_run_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    workflow_name: Mapped[str] = mapped_column(String(60), nullable=False)
+    trigger: Mapped[str] = mapped_column(String(40), nullable=False, default="manual")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    correlation_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    event_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("automation_events.id"), nullable=True)
+    input_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    output_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    decision_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("decisions.id"), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WorkflowStep(Base):
+    """One step inside a workflow run (v1.1).
+
+    Each step names the agent it delegated to (or none for a
+    deterministic service step), records the delegated agent run id,
+    and keeps its own status and output so a run can be audited step
+    by step. Steps are scoped through their workflow run, so they carry
+    no organization id of their own.
+    """
+
+    __tablename__ = "workflow_steps"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('pending', 'running', 'completed', 'waiting_approval', 'failed', 'skipped')",
+            name="ck_workflow_step_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    workflow_run_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("workflow_runs.id"), nullable=False, index=True)
+    step_name: Mapped[str] = mapped_column(String(60), nullable=False)
+    agent_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    input_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    output_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class PurchaseOrder(Base):
+    """A purchase order prepared by the Inventory Intelligence Agent (v1.1.1).
+
+    The agent recommends and prepares the order; the seller approves it
+    in the Approval Centre; only then is it marked ordered. An ordered
+    purchase order is a record inside SellerPilot: the supplier is not
+    contacted by any adapter, and no live purchase is made. The seller
+    sends the order to the supplier outside the system, then marks it
+    received when the goods arrive, which records an inventory movement.
+    """
+
+    __tablename__ = "purchase_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('draft', 'pending_approval', 'approved', 'ordered', 'received', 'cancelled')",
+            name="ck_purchase_order_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    total_minor: Mapped[int] = mapped_column(nullable=False, default=0)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("approvals.id"), nullable=True)
+    decision_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("decisions.id"), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class PurchaseOrderItem(Base):
+    """One line on a purchase order (v1.1.1).
+
+    Unit cost is the stored supplier price at the time the order was
+    prepared, never an invented figure. Items are scoped through their
+    purchase order, so they carry no organization id of their own.
+    """
+
+    __tablename__ = "purchase_order_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    purchase_order_id: Mapped[uuid.UUID] = mapped_column(
+        GUID, ForeignKey("purchase_orders.id"), nullable=False, index=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    variant_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("product_variants.id"), nullable=True)
+    quantity: Mapped[int] = mapped_column(nullable=False)
+    unit_cost_minor: Mapped[int] = mapped_column(nullable=False)
+    total_minor: Mapped[int] = mapped_column(nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

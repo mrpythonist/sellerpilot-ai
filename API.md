@@ -1,7 +1,7 @@
 # SellerPilot AI API
 
-Version: 1.0.5
-Status: Conventions plus the implemented v0.2 to v1.0.5 endpoints: health, auth, organizations, members, stores, integrations and webhooks, products, research, listings with quality scores and drafts, inventory, profit, suppliers, orders with exceptions, customer support, agents, decisions and approvals, permissions with emergency stop, and dashboard. The remaining endpoints in section 3 are planned, not built.
+Version: 1.1.2
+Status: Conventions plus the implemented v0.2 to v1.1.2 endpoints: health, auth, organizations, members, stores, integrations and webhooks, products, research, listings with quality scores and drafts, inventory, profit, suppliers, orders with exceptions, customer support, agents, decisions and approvals, permissions with emergency stop, automation with workflows, rules, events, and purchase orders, and dashboard. The remaining endpoints in section 3 are planned, not built.
 
 Base URL in development: `http://localhost:8000`
 Base path: `/api/v1`
@@ -332,6 +332,34 @@ Built in v1.0. Per-agent, per-store, per-action levels with Observe, Recommend, 
 - `GET /api/v1/permissions/emergency-stop` - get the emergency stop state.
 - `POST /api/v1/permissions/emergency-stop` - activate the emergency stop. Owner and admin only.
 - `POST /api/v1/permissions/emergency-stop/release` - release the emergency stop. Owner and admin only.
+
+### 3.14a Automation, workflows, and purchase orders
+
+Built in v1.1, v1.1.1, and v1.1.2. Workflows only recommend until a human approves; the permission check runs again at execution time. Workflow approvals have no agent run to resume, so they are decided here, not through the decisions router endpoints. An ordered purchase order is a record inside SellerPilot; no adapter contacts a supplier. An approved publish or price change that no adapter supports is recorded as not supported with the listing unchanged.
+
+- `GET /api/v1/automation/workflows` - list workflow runs with their steps, plus the registered workflow descriptions.
+- `GET /api/v1/automation/workflows/{run_id}` - get a workflow run with its steps.
+- `POST /api/v1/automation/workflows/run` - start a workflow by name with inputs. Body: workflow_name, trigger, inputs.
+- `POST /api/v1/automation/workflows/{run_id}/cancel` - cancel a running or waiting workflow run; a pending approval for it is rejected.
+- `GET /api/v1/automation/workflows/{run_id}/verify` - verify a workflow run by re-reading its decision and execution history.
+- `GET /api/v1/automation/rules` - list business rules.
+- `POST /api/v1/automation/rules` - create a rule. Body: name, trigger_type, condition_json, action_json with a known workflow name.
+- `PATCH /api/v1/automation/rules/{rule_id}` - update a rule.
+- `DELETE /api/v1/automation/rules/{rule_id}` - delete a rule.
+- `GET /api/v1/automation/events` - list stored events.
+- `POST /api/v1/automation/events` - record and process an event; matching rules start their workflows. A duplicate event is returned with created false and no new workflow run.
+- `POST /api/v1/automation/events/{event_id}/process` - process a stored event that has not been processed yet.
+- `GET /api/v1/automation/config` - get automation settings for the organization.
+- `PATCH /api/v1/automation/config` - update automation settings (enabled, auto_execute_limit_minor, notify_on_decision).
+- `GET /api/v1/automation/purchase-orders` - list purchase orders with their items.
+- `GET /api/v1/automation/purchase-orders/{po_id}` - get a purchase order with its items.
+- `POST /api/v1/automation/purchase-orders` - create a draft purchase order from a recommendation. Body: product_id, store_id, optional supplier_id, quantity, unit_cost_minor.
+- `POST /api/v1/automation/purchase-orders/{po_id}/submit` - submit a draft for approval; creates the decision and approval.
+- `POST /api/v1/automation/purchase-orders/{po_id}/receive` - mark an ordered purchase order received; records inventory movements and updates stored levels.
+- `POST /api/v1/automation/purchase-orders/{po_id}/cancel` - cancel a draft or pending purchase order.
+- `POST /api/v1/automation/approvals/{approval_id}/approve` - approve a workflow approval and execute its action.
+- `POST /api/v1/automation/approvals/{approval_id}/reject` - reject a workflow approval with a reason.
+- `POST /api/v1/automation/listings/drafts/{draft_id}/rollback` - create a rollback draft restoring the listing's current title and description. No provider supports a rollback endpoint, so the rollback draft must be approved and published like any other change.
 
 ### 3.15 Notifications
 

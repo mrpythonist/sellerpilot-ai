@@ -42,8 +42,16 @@ export default function ApprovalsPage() {
   async function decide(approval: Approval, decision: "approve" | "reject") {
     if (organizations.length === 0) return;
     try {
-      const result = await api.decideApproval(organizations[0].id, approval.id, decision, reason || undefined);
-      setNotice(`Approval ${decision}d. Agent run is ${result.run.status}.`);
+      if (approval.agent_run_id === null) {
+        const result = await api.decideWorkflowApproval(organizations[0].id, approval.id, decision, reason || undefined);
+        setNotice(
+          `Approval ${decision}d.` +
+            (result.workflow_run ? ` Workflow run is ${result.workflow_run.status}.` : ""),
+        );
+      } else {
+        const result = await api.decideApproval(organizations[0].id, approval.id, decision, reason || undefined);
+        setNotice(`Approval ${decision}d. Agent run is ${result.run.status}.`);
+      }
       setReason("");
       await load(organizations[0].id);
     } catch (err) {

@@ -37,8 +37,9 @@ Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id pas
 - Role checks are enforced in the API. Frontend hiding is not a security control.
 - Agent permissions are separate from user roles. An agent cannot do what its permission level does not allow, even if the user who started it has a higher role.
 - Permission levels: Observe, Recommend, Draft, Approve, Execute. The most restrictive setting for agent, store, and action applies.
-- Spending limits are enforced before execution. An action over its limit requires approval, even if the agent has Execute permission.
+- Spending limits are enforced before execution. An action over its limit requires approval, even if the agent has Execute permission. Workflow actions are re-checked at execution time, so a limit or an emergency stop set after approval still blocks the action. Built in v1.1.
 - Approval is required by default for listing publish, customer message send, refund, cancellation, purchase, price change, and supplier switch.
+- Automation settings: the auto-execute limit defaults to zero minor units, so no workflow action executes without a human approval. Raising the limit never bypasses the permission engine or the emergency stop. Built in v1.1.
 - Emergency stop: an owner or admin can stop all agent execution for an organization immediately. The stop is audit logged. Restarting requires an owner or admin action.
 - Revocation: permissions, refresh tokens, marketplace tokens, and store connections can be revoked at any time. Revocation takes effect for new work immediately and cancels queued work for that store or agent.
 
@@ -84,6 +85,7 @@ Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id pas
 - Audit logs are append only. They record organization id, user id, agent id where relevant, action, resource type, resource id, result, details, and IP address.
 - Audit logs are not editable through the API. No endpoint deletes or changes an audit log.
 - Audited actions include: login, logout, permission change, approval granted, approval rejected, action executed, emergency stop activated and released, store connected and disconnected, token revoked, subscription changed, and data export or deletion request.
+- Automation actions are audit logged: workflow started, supplier switch, purchase order ordered, purchase order received, purchase order cancelled, and listing publish attempt. Built in v1.1.
 - Audit logs are stored in PostgreSQL and are included in backups.
 
 ## 9. Background jobs and idempotency

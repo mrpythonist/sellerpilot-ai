@@ -377,6 +377,49 @@ Built in v1.0 by migration 0004, which created the `agents`, `agent_configs`, `a
 - `id`, `organization_id`, `agent_run_id`, `decision_id`, `approval_id`, `action_type`, `status`, `result_json`, `verified`, `verified_at`, `created_at`.
 - Purpose: what was executed, what happened, and whether it was verified.
 
+### 3.7a Automation, workflows, and purchase orders
+
+Built in v1.1, v1.1.1, and v1.1.2 by migration 0005, which created the `automation_rules`, `automation_events`, `automation_settings`, `workflow_runs`, `workflow_steps`, `purchase_orders`, and `purchase_order_items` tables, with row level security on the five tenant tables in PostgreSQL. `workflow_steps` and `purchase_order_items` have no organization id of their own; their tenant scope is their parent row.
+
+`automation_rules`
+
+- `id`, `organization_id`, `name` unique per organization, `trigger_type`, `enabled`, `priority`, `condition_json`, `action_json`, `created_at`, `updated_at`.
+- Trigger values: `supplier_price_change`, `stock_threshold`, `listing_quality`, `competitor_price_change`, `order_exception`, `schedule`.
+- Purpose: a rule starts a workflow when an event matches its condition. Rules never execute a state change.
+
+`automation_events`
+
+- `id`, `organization_id`, `event_type`, `source_type`, `source_id`, `payload_json`, `dedupe_key` unique per organization, `status`, `processed_at`, `error_message`, `created_at`.
+- Status values: `pending`, `processed`, `failed`, `skipped`.
+- Purpose: stored events that can trigger workflows. The dedupe key stops the same imported event from starting the same workflow twice.
+
+`automation_settings`
+
+- `id`, `organization_id` unique, `enabled`, `auto_execute_limit_minor`, `notify_on_decision`, `created_at`, `updated_at`.
+- Purpose: per-organization automation configuration. The auto-execute limit defaults to zero minor units, meaning nothing executes without a human approval.
+
+`workflow_runs`
+
+- `id`, `organization_id`, `workflow_name`, `trigger`, `status`, `correlation_id`, `event_id`, `input_json`, `output_json`, `decision_id`, `error_code`, `error_message`, `started_at`, `finished_at`.
+- Status values: `running`, `waiting_approval`, `completed`, `failed`, `rejected`, `cancelled`.
+- Purpose: one run of a multi-agent workflow. The correlation id is shared across every delegated agent run.
+
+`workflow_steps`
+
+- `id`, `workflow_run_id`, `step_name`, `agent_name`, `agent_run_id`, `status`, `input_json`, `output_json`, `duration_ms`, `error_message`, `created_at`, `updated_at`.
+- Status values: `pending`, `running`, `completed`, `waiting_approval`, `failed`, `skipped`.
+
+`purchase_orders`
+
+- `id`, `organization_id`, `supplier_id`, `store_id`, `status`, `total_minor`, `currency_code`, `approval_id`, `decision_id`, `notes`, `created_by`, `created_at`, `updated_at`.
+- Status values: `draft`, `pending_approval`, `approved`, `ordered`, `received`, `cancelled`.
+- Purpose: a purchase order prepared by the Inventory Intelligence Agent. An ordered purchase order is a record inside SellerPilot; no adapter contacts a supplier.
+
+`purchase_order_items`
+
+- `id`, `purchase_order_id`, `product_id`, `variant_id`, `quantity`, `unit_cost_minor`, `total_minor`, `created_at`.
+- Purpose: one line on a purchase order. Unit cost is the stored supplier price at the time the order was prepared.
+
 ### 3.8 Permissions and audit
 
 Built in v1.0 by migration 0004, which created the `permissions` and `emergency_stops` tables, with row level security on the tenant tables in PostgreSQL. `audit_logs` is a v0.3 table; the v1.0 agent actions (`permission_changed`, `approval_granted`, `approval_rejected`, `action_executed`, `emergency_stop_activated`, `emergency_stop_deactivated`) are recorded there.
@@ -528,3 +571,7 @@ The first migration is built in v0.2 and v0.3, starting with users, organization
 Migration 0002, built in v0.4, adds the integration tables: store_credentials, integration_capabilities, sync_runs, integration_logs, webhooks_received, idempotency_keys, products, product_marketplace_mappings, listings, inventory_levels, inventory_movements, orders, order_items, suppliers, supplier_products, supplier_prices, supplier_availability, product_supplier_mappings, and csv_imports. It seeds integration_capabilities with 31 rows: 7 Shopify, 8 eBay, 9 Amazon, 6 supplier_csv, and 1 AliExpress. No live marketplace operation is seeded `supported`. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 2: 29 tables and 20 row level security policies after upgrade, 10 tables after downgrade to 0001, 1 after downgrade to base.
 
 Migration 0003, built in v0.7 to v0.9, adds 17 tables: product_variants, product_images, product_history, product_reviews, research_runs, product_research_results, product_rankings, product_watchlists, fee_rules, tax_configs, currency_rates, profit_calculations, profit_scenarios, inventory_alerts, reorder_recommendations, supplier_alerts, and supplier_reliability_scores. It also widens the `ck_csv_import_type` check constraint on csv_imports to include `reviews`; the downgrade restores the 0002 constraint. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 3: 46 tables and row level security on the tenant tables after upgrade, 29 tables after downgrade to 0002, 1 after downgrade to base, then back to 46 tables at head.
+
+Migration 0004, built in v1.0 to v1.0.5, adds 19 tables: agents, agent_configs, agent_runs, agent_run_steps, agent_tool_calls, decisions, approvals, execution_history, permissions, emergency_stops, listing_drafts, listing_quality_scores, order_exceptions, customers, conversations, customer_messages, competitor_trackings, competitor_snapshots, and support_templates. It seeds the eight agents. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 4: 65 tables and row level security on the tenant tables after upgrade, 46 tables after downgrade to 0003, then back to 65 tables at head.
+
+Migration 0005, built in v1.1 to v1.1.2, adds 7 tables: automation_rules, automation_events, automation_settings, workflow_runs, workflow_steps, purchase_orders, and purchase_order_items. It seeds nothing. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 5: 72 tables and row level security on the five tenant tables after upgrade, 0 Phase 5 tables after downgrade to 0004, then back to 72 tables at head.

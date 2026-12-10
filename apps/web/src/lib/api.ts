@@ -450,6 +450,97 @@ export type ExecutionHistoryRow = {
   created_at: string;
 };
 
+export type WorkflowStep = {
+  id: string;
+  step_name: string;
+  agent_name: string | null;
+  agent_run_id: string | null;
+  status: string;
+  input_json: Record<string, unknown>;
+  output_json: Record<string, unknown>;
+  duration_ms: number | null;
+  error_message: string | null;
+};
+
+export type WorkflowRun = {
+  id: string;
+  organization_id: string;
+  workflow_name: string;
+  trigger: string;
+  status: string;
+  correlation_id: string;
+  event_id: string | null;
+  input_json: Record<string, unknown>;
+  output_json: Record<string, unknown>;
+  decision_id: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  started_at: string;
+  finished_at: string | null;
+  steps: WorkflowStep[];
+};
+
+export type AutomationRule = {
+  id: string;
+  organization_id: string;
+  name: string;
+  trigger_type: string;
+  enabled: boolean;
+  priority: number;
+  condition_json: Record<string, unknown>;
+  action_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AutomationEvent = {
+  id: string;
+  organization_id: string;
+  event_type: string;
+  source_type: string;
+  source_id: string | null;
+  payload_json: Record<string, unknown>;
+  status: string;
+  processed_at: string | null;
+  error_message: string | null;
+  created_at: string;
+};
+
+export type AutomationSettings = {
+  id: string;
+  organization_id: string;
+  enabled: boolean;
+  auto_execute_limit_minor: number;
+  notify_on_decision: boolean;
+  updated_at: string;
+};
+
+export type PurchaseOrderItem = {
+  id: string;
+  product_id: string;
+  variant_id: string | null;
+  quantity: number;
+  unit_cost_minor: number;
+  total_minor: number;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  organization_id: string;
+  supplier_id: string;
+  supplier_name: string | null;
+  store_id: string | null;
+  status: string;
+  total_minor: number;
+  currency_code: string;
+  approval_id: string | null;
+  decision_id: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  items: PurchaseOrderItem[];
+};
+
 export function formatMoney(minor: number | null | undefined, currencyCode = "USD"): string {
   if (minor === null || minor === undefined) return "n/a";
   return `${(minor / 100).toFixed(2)} ${currencyCode}`;
@@ -783,6 +874,96 @@ export const api = {
     request<Decision[]>(`/api/v1/decisions?organization_id=${organizationId}`),
   listExecutionHistory: (organizationId: string) =>
     request<ExecutionHistoryRow[]>(`/api/v1/executions?organization_id=${organizationId}`),
+  listWorkflows: (organizationId: string) =>
+    request<{ data: WorkflowRun[]; workflows: Record<string, string> }>(
+      `/api/v1/automation/workflows?organization_id=${organizationId}`,
+    ),
+  getWorkflow: (organizationId: string, runId: string) =>
+    request<WorkflowRun>(`/api/v1/automation/workflows/${runId}?organization_id=${organizationId}`),
+  runWorkflow: (organizationId: string, workflowName: string, inputs: Record<string, unknown> = {}) =>
+    request<WorkflowRun>(`/api/v1/automation/workflows/run?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ workflow_name: workflowName, inputs }),
+    }),
+  cancelWorkflow: (organizationId: string, runId: string) =>
+    request<WorkflowRun>(`/api/v1/automation/workflows/${runId}/cancel?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  verifyWorkflow: (organizationId: string, runId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/automation/workflows/${runId}/verify?organization_id=${organizationId}`,
+    ),
+  listAutomationRules: (organizationId: string) =>
+    request<AutomationRule[]>(`/api/v1/automation/rules?organization_id=${organizationId}`),
+  createAutomationRule: (
+    organizationId: string,
+    rule: { name: string; trigger_type: string; condition_json: Record<string, unknown>; action_json: Record<string, unknown> },
+  ) =>
+    request<AutomationRule>(`/api/v1/automation/rules?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(rule),
+    }),
+  updateAutomationRule: (organizationId: string, ruleId: string, updates: Record<string, unknown>) =>
+    request<AutomationRule>(`/api/v1/automation/rules/${ruleId}?organization_id=${organizationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+  deleteAutomationRule: (organizationId: string, ruleId: string) =>
+    request<{ deleted: boolean }>(`/api/v1/automation/rules/${ruleId}?organization_id=${organizationId}`, {
+      method: "DELETE",
+    }),
+  listAutomationEvents: (organizationId: string) =>
+    request<AutomationEvent[]>(`/api/v1/automation/events?organization_id=${organizationId}`),
+  ingestAutomationEvent: (
+    organizationId: string,
+    event: { event_type: string; source_type?: string; source_id?: string; payload: Record<string, unknown> },
+  ) =>
+    request<{ data: AutomationEvent; created: boolean; workflow_runs: string[] }>(
+      `/api/v1/automation/events?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify(event) },
+    ),
+  getAutomationConfig: (organizationId: string) =>
+    request<AutomationSettings>(`/api/v1/automation/config?organization_id=${organizationId}`),
+  updateAutomationConfig: (organizationId: string, updates: Record<string, unknown>) =>
+    request<AutomationSettings>(`/api/v1/automation/config?organization_id=${organizationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+  listPurchaseOrders: (organizationId: string) =>
+    request<PurchaseOrder[]>(`/api/v1/automation/purchase-orders?organization_id=${organizationId}`),
+  getPurchaseOrder: (organizationId: string, poId: string) =>
+    request<PurchaseOrder>(`/api/v1/automation/purchase-orders/${poId}?organization_id=${organizationId}`),
+  createPurchaseOrder: (
+    organizationId: string,
+    order: { product_id: string; store_id: string; supplier_id?: string; quantity?: number; unit_cost_minor?: number },
+  ) =>
+    request<PurchaseOrder>(`/api/v1/automation/purchase-orders?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify(order),
+    }),
+  submitPurchaseOrder: (organizationId: string, poId: string) =>
+    request<{ data: PurchaseOrder; decision: Decision }>(
+      `/api/v1/automation/purchase-orders/${poId}/submit?organization_id=${organizationId}`,
+      { method: "POST" },
+    ),
+  receivePurchaseOrder: (organizationId: string, poId: string) =>
+    request<{ data: PurchaseOrder }>(`/api/v1/automation/purchase-orders/${poId}/receive?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  cancelPurchaseOrder: (organizationId: string, poId: string) =>
+    request<{ data: PurchaseOrder }>(`/api/v1/automation/purchase-orders/${poId}/cancel?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  decideWorkflowApproval: (organizationId: string, approvalId: string, decision: "approve" | "reject", reason?: string) =>
+    request<{ approval: Approval; workflow_run?: WorkflowRun; execution?: Record<string, unknown> }>(
+      `/api/v1/automation/approvals/${approvalId}/${decision}?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({ reason: reason || null }) },
+    ),
+  rollbackDraft: (organizationId: string, draftId: string) =>
+    request<{ rollback_draft_id: string; listing_id: string; title: string; status: string; note: string }>(
+      `/api/v1/automation/listings/drafts/${draftId}/rollback?organization_id=${organizationId}`,
+      { method: "POST" },
+    ),
   getEmergencyStop: (organizationId: string) =>
     request<{ active: boolean; reason: string | null; activated_by_user_id: string | null; activated_at: string | null }>(
       `/api/v1/permissions/emergency-stop?organization_id=${organizationId}`,
