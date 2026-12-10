@@ -91,7 +91,7 @@ Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id pas
 - Every job has an idempotency key. A retry with the same key returns the stored result instead of repeating the action. Built in v0.4: sync starts accept an `Idempotency-Key` header backed by the `idempotency_keys` table with a 24 hour expiry, and sync upserts never duplicate on re-run.
 - Jobs are safe to retry. They check stored state before acting.
 - Failed jobs that exhaust retries go to the dead letter queue with the error, inputs, and retry history. They are inspected, not silently dropped. Dead letter queue handling is not built yet.
-- Agent runs that fail are recorded with the error and the last good state. A failed run cannot be marked complete without a successful verified run. Agents are not built yet.
+- Agent runs that fail are recorded with the error and the last good state. A failed run cannot be marked complete without a successful verified run. Agents are built in v1.0; see docs/decisions/0008-agent-orchestration.md.
 
 ## 10. Dependencies and supply chain
 

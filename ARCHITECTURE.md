@@ -163,6 +163,8 @@ These personas are the design target. No interviews have been conducted yet, so 
 
 ## 4. The eight agents
 
+All eight agents are built in v1.0: five LangGraph workflow agents (Product Research, Competitor Intelligence, Listing Optimization, Customer Support, Order Operations) and the three deterministic agents from Phase 3 (Inventory, Profit, Supplier Intelligence), all registered in the same registry and visible through the same configuration, runs, and execution history. See docs/decisions/0008-agent-orchestration.md for the orchestration design.
+
 All agents share the Business Context Engine. No agent keeps its own separate copy of business facts. Each agent has a default permission level. Defaults are restrictive. A seller can raise a permission only by explicit configuration, and every change is audit logged.
 
 ### 4.1 Product Research Agent

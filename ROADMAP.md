@@ -89,7 +89,7 @@ Acceptance: inventory and supplier information can be monitored with reliable hi
 
 ### v1.0 - AI Agent Infrastructure
 
-Status: not started.
+Status: done, 2026-12-10 (17 of 17 items).
 
 LangGraph integration, agent registry, agent configuration system, agent execution engine, shared state, business context retrieval, structured AI outputs, tool registry, model routing, token tracking, agent timeouts, retries, execution persistence, agent tracing, human approval interrupts, failure recovery, agent test framework.
 
@@ -97,7 +97,7 @@ Acceptance: multiple agents can execute persistent, traceable workflows using sh
 
 ### v1.0.1 - Product Research Agent
 
-Status: not started.
+Status: done, 2026-12-10 (12 of 12 items).
 
 Product discovery workflow, trend analysis, demand analysis, competition analysis, supplier matching, profitability integration, risk evaluation, explainable ranking, research history, research reports, product watchlists, scheduled research.
 
@@ -105,7 +105,7 @@ Acceptance: the agent can independently discover and evaluate opportunities usin
 
 ### v1.0.2 - Competitor Intelligence Agent
 
-Status: not started.
+Status: done, 2026-12-10 (9 of 9 items; review monitoring records review data as unavailable because no provider returns it).
 
 Competitor tracking configuration, competitor product mapping, price monitoring, listing comparison, availability monitoring, review monitoring where supported, competitor change detection, competitive alerts, historical reports.
 
@@ -113,7 +113,7 @@ Acceptance: a seller receives useful competitor intelligence from permitted data
 
 ### v1.0.3 - Listing Optimization Agent
 
-Status: not started.
+Status: done, 2026-12-10 (11 of 11 items; authorized publishing integration exists as adapter methods and approval, but no adapter supports publishing yet, so approved attempts are recorded as not supported).
 
 Listing quality analyzer, title optimizer, description generator, keyword suggestions, product attribute analysis, listing completeness score, marketplace specific optimization, before and after comparison, draft management, approval workflow, authorized publishing integration.
 
@@ -121,7 +121,7 @@ Acceptance: the agent can prepare and safely publish approved listing improvemen
 
 ### v1.0.4 - Customer Support Agent
 
-Status: not started.
+Status: partial, 2026-12-10 (10 of 11 items). Customer message synchronization is NOT done: no adapter supports syncing customer messages and no message sync type exists. The agent works on stored conversations only.
 
 Customer message synchronization, message classification, customer context retrieval, order information retrieval, response generation, response templates, conversation history, escalation workflow, human approval, authorized message sending, customer support analytics.
 
@@ -129,7 +129,7 @@ Acceptance: the agent can handle supported routine inquiries with escalation for
 
 ### v1.0.5 - Order Operations Agent
 
-Status: not started.
+Status: done, 2026-12-10 (12 of 12 items; marketplace cancellation and refund actions are not executed by any adapter).
 
 Order monitoring, payment issue detection, fulfillment monitoring, tracking validation, late shipment detection, supplier stock issue detection, cancellation request detection, order exception classification, resolution recommendations, approval workflow, authorized action execution, resolution verification.
 

@@ -333,6 +333,8 @@ This section lists every table planned for the MVP, with its purpose and key col
 
 ### 3.7 Agents, decisions, approvals
 
+Built in v1.0 by migration 0004, which created the `agents`, `agent_configs`, `agent_runs`, `agent_run_steps`, `agent_tool_calls`, `decisions`, `approvals`, and `execution_history` tables and seeded the eight agents, with row level security on the tenant tables in PostgreSQL. The listing draft, order exception, customer, conversation, competitor, and support template tables are also v1.0 tables from the same migration; they are described in sections 3.3, 3.4, and 3.10.
+
 `agents`
 
 - `id`, `name` unique, `version`, `description`, `default_permission`, `config_schema_json`, `created_at`, `updated_at`.
@@ -376,6 +378,8 @@ This section lists every table planned for the MVP, with its purpose and key col
 - Purpose: what was executed, what happened, and whether it was verified.
 
 ### 3.8 Permissions and audit
+
+Built in v1.0 by migration 0004, which created the `permissions` and `emergency_stops` tables, with row level security on the tenant tables in PostgreSQL. `audit_logs` is a v0.3 table; the v1.0 agent actions (`permission_changed`, `approval_granted`, `approval_rejected`, `action_executed`, `emergency_stop_activated`, `emergency_stop_deactivated`) are recorded there.
 
 `permissions`
 

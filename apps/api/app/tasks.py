@@ -114,3 +114,65 @@ def recompute_inventory_alerts(self, organization_id: str):
     except Exception as exc:
         logger.error("inventory recompute failed", extra={"organization_id": organization_id})
         raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="agents")
+def run_agent_run(self, run_id: str):
+    """Run one agent run in the worker.
+
+    The run record already exists (created by the API or by a
+    scheduled job). The engine loads it, executes the graph, and
+    records the result. A failure here is recorded on the run, not
+    retried forever.
+    """
+    import uuid
+
+    from .agents.engine import AgentEngine
+    from .models import AgentRun, Organization
+
+    db = SessionLocal()
+    try:
+        run = db.get(AgentRun, uuid.UUID(run_id))
+        if run is None:
+            logger.error("agent job has no run", extra={"run_id": run_id})
+            return {"status": "missing"}
+        org = db.get(Organization, run.organization_id)
+        if org is None:
+            logger.error("agent job has no organization", extra={"run_id": run_id})
+            return {"status": "missing"}
+        engine = AgentEngine(db, org, run)
+        engine.execute()
+        return {"status": run.status, "run_id": str(run.id)}
+    except Exception as exc:
+        logger.error("agent job failed", extra={"run_id": run_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="agents")
+def run_scheduled_research(self, organization_id: str):
+    """Run scheduled product research for one organization (v1.0.1).
+
+    Only runs when the product research agent has a schedule
+    configured. The schedule string is stored on the agent config;
+    Celery Beat wiring for it is a deployment concern, not a code
+    change here.
+    """
+    import uuid
+
+    from .agents.engine import get_or_create_config, start_agent_run
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("scheduled research has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        config = get_or_create_config(db, org, "product_research")
+        if not config.enabled or not config.schedule:
+            return {"status": "skipped", "reason": "No schedule is configured for the product research agent."}
+        run = start_agent_run(db, org, "product_research", trigger="schedule", inputs={})
+        return {"status": run.status, "run_id": str(run.id)}
+    except Exception as exc:
+        logger.error("scheduled research failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)

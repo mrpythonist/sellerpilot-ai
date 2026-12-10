@@ -2,6 +2,28 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.0.5] - 2026-12-10
+
+### Added
+
+- v1.0 AI agent infrastructure: LangGraph 0.6.7 and LiteLLM 1.100.4, agent registry with all eight agents (five LangGraph workflow agents, three deterministic), agent configuration with schedules and token budgets, execution engine with a seven-node state graph (load context, analyze, decide, approval gate, execute, verify, finalize), shared business context from stored facts only, structured `DecisionOutput` validation, tool registry with 14 tools wrapping the Phase 3 intelligence modules, stub model provider for testing with no live key, token tracking with per-run budgets, timeouts, bounded retries, persistent runs, steps, tool calls, decisions, approvals, and execution history, tracing per run, human approval interrupts with database resume fallback, failure recovery by retry, and an agent test framework. Frontend `/agents` page (AI agent workforce dashboard with execution history and run detail) and `/approvals` page (Approval Centre), both showing real stored data only.
+- v1.0.1 Product Research Agent: discovery workflow, trend, demand, and competition analysis, supplier matching, profitability integration, risk evaluation, explainable ranking, research history and reports, product watchlists, and scheduled research through a Celery task (Beat wiring is deployment).
+- v1.0.2 Competitor Intelligence Agent: tracking configuration, product mapping, price monitoring, listing comparison, availability monitoring, change detection, competitive alerts, and historical reports. Review data is recorded as unavailable because no provider returns it through a permitted source.
+- v1.0.3 Listing Optimization Agent: deterministic quality scoring (0 to 100), title optimizer with per-provider limits, description generator, keyword suggestions, attribute analysis, completeness score, before-and-after comparison, draft management, approval workflow, and authorized publishing integration. No adapter supports publishing yet, so approved attempts are recorded as not supported with the draft marked `publish_failed`.
+- v1.0.4 Customer Support Agent: message classification with sensitive-case escalation, customer and order context retrieval, response generation, templates, conversation history, escalation workflow, human approval, authorized message sending, and support analytics. Customer message synchronization is NOT built (no adapter supports it); the agent works on stored conversations only. No adapter supports sending yet, so approved sends are recorded as not supported.
+- v1.0.5 Order Operations Agent: order monitoring, payment issue, fulfillment delay, tracking issue, late delivery risk, supplier stock issue, and cancellation request detection, exception classification with idempotent scanning, resolution recommendations, approval workflow, authorized action execution (approved resolutions mark exceptions in progress with the resolution recorded), and resolution verification.
+- Alembic migration 0004: 19 new tables for agents, runs, steps, tool calls, decisions, approvals, permissions, emergency stops, listing drafts and quality scores, order exceptions, customers, conversations, messages, competitor tracking and snapshots, and support templates, seeding the eight agents, with row level security on the tenant tables in PostgreSQL.
+- Permissions engine: per-agent/store/action levels with Observe, Recommend, Draft, Approve, and Execute, most-restrictive check order (emergency stop, permission level, spending limit, approval), spending limits, and an emergency stop that blocks runs.
+- Dependencies: cryptography 46.0.3 to 50.0.0, pillow 11.3.0 to 13.0.0, litellm 1.80.17 to 1.100.4.
+
+### Known limitations
+
+- No LLM API key exists, so agents run with the stub provider only; no live model call has been made.
+- The langgraph stack has 6 known pip-audit advisories whose fixes need langgraph 1.x (a release candidate) and checkpoint 3.x/4.x; see docs/decisions/0008-agent-orchestration.md.
+- The LangGraph checkpointer is in-memory per process; the database rows are the durable record.
+- Customer message synchronization is not built in v1.0.4.
+- No per-product synchronization status field; see 0.9.0.
+
 ## [0.9.0] - 2026-12-10
 
 ### Added

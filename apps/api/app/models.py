@@ -1009,3 +1009,483 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     __table_args__ = (Index("ix_audit_logs_org_created", "organization_id", "created_at"),)
+
+
+# --- Phase 4: agents, decisions, approvals, permissions (v1.0) ---
+#
+# agent_id stores the registered agent name (for example
+# "product_research"), not the agents.id UUID. The registry is
+# defined in code in app/agents/registry.py and seeded by migration
+# 0004; the name is the stable identifier across code, config, runs,
+# and permissions, so a run never needs a registry row to exist
+# first. See docs/decisions/0008-agent-orchestration.md.
+
+AGENT_NAMES = (
+    "product_research",
+    "competitor_intelligence",
+    "listing_optimization",
+    "inventory_intelligence",
+    "profit_intelligence",
+    "supplier_intelligence",
+    "customer_support",
+    "order_operations",
+)
+
+PERMISSION_LEVELS = ("observe", "recommend", "draft", "approve", "execute")
+
+
+class Agent(Base):
+    """One registered agent (v1.0). Registry row, not per tenant."""
+
+    __tablename__ = "agents"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(20), nullable=False, default="1.0.0")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    default_permission: Mapped[str] = mapped_column(String(20), nullable=False, default="observe")
+    config_schema_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class AgentConfig(Base):
+    """Per-organization configuration for one agent (v1.0)."""
+
+    __tablename__ = "agent_configs"
+    __table_args__ = (UniqueConstraint("organization_id", "agent_id", name="uq_agent_config_org_agent"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    permission_level: Mapped[str] = mapped_column(String(20), nullable=False, default="observe")
+    schedule: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    model: Mapped[str] = mapped_column(String(100), nullable=False, default="stub")
+    token_budget: Mapped[int] = mapped_column(nullable=False, default=10000)
+    timeout_seconds: Mapped[int] = mapped_column(nullable=False, default=300)
+    retry_limit: Mapped[int] = mapped_column(nullable=False, default=2)
+    settings_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class AgentRun(Base):
+    """One agent execution (v1.0). Persistent and traceable."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled', 'timed_out')",
+            name="ck_agent_run_status",
+        ),
+        CheckConstraint(
+            "trigger IN ('schedule', 'webhook', 'event', 'manual', 'agent_handoff')",
+            name="ck_agent_run_trigger",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    trigger: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    correlation_id: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    input_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    output_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    tokens_used: Mapped[int] = mapped_column(nullable=False, default=0)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AgentRunStep(Base):
+    """One LangGraph node trace for an agent run (v1.0)."""
+
+    __tablename__ = "agent_run_steps"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    agent_run_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=False, index=True)
+    step_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
+    input_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    output_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AgentToolCall(Base):
+    """One tool call made during an agent run (v1.0)."""
+
+    __tablename__ = "agent_tool_calls"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    agent_run_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=False, index=True)
+    step_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_run_steps.id"), nullable=True)
+    tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    input_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    output_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    tokens_used: Mapped[int] = mapped_column(nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Decision(Base):
+    """A stored decision record (v1.0)."""
+
+    __tablename__ = "decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "execution_status IN ('pending', 'approved', 'rejected', 'executed', 'failed', 'verified', 'unverified')",
+            name="ck_decision_execution_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=True, index=True)
+    trigger: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    evidence_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    data_sources_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    analysis: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    recommendation: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    confidence: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    confidence_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    estimated_financial_impact_minor: Mapped[int | None] = mapped_column(nullable=True)
+    financial_impact_calculable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    risk_assessment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    required_permission: Mapped[str] = mapped_column(String(20), nullable=False, default="observe")
+    execution_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    verification_result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Approval(Base):
+    """A human approval request for a controlled action (v1.0)."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'expired', 'cancelled')", name="ck_approval_status"
+        ),
+        CheckConstraint(
+            "action_type IN ('listing_publish', 'message_send', 'refund', 'cancellation', 'purchase', "
+            "'price_change', 'supplier_switch', 'other')",
+            name="ck_approval_action_type",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=True, index=True)
+    decision_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("decisions.id"), nullable=True, index=True)
+    action_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    action_payload_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    requested_by: Mapped[str] = mapped_column(String(100), nullable=False, default="agent")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ExecutionHistory(Base):
+    """What was executed, what happened, and whether it was verified (v1.0)."""
+
+    __tablename__ = "execution_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=True, index=True)
+    decision_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("decisions.id"), nullable=True)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("approvals.id"), nullable=True)
+    action_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    result_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Permission(Base):
+    """Per-agent, per-store, per-action permission (v1.0).
+
+    The most restrictive setting applies. A missing row means the
+    agent default permission and the default approval requirement
+    for the action type apply.
+    """
+
+    __tablename__ = "permissions"
+    __table_args__ = (
+        CheckConstraint(
+            "permission_level IN ('observe', 'recommend', 'draft', 'approve', 'execute')",
+            name="ck_permission_level",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True, index=True)
+    action_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    permission_level: Mapped[str] = mapped_column(String(20), nullable=False, default="observe")
+    spending_limit_minor: Mapped[int | None] = mapped_column(nullable=True)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    requires_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class EmergencyStop(Base):
+    """Emergency stop state and history (v1.0)."""
+
+    __tablename__ = "emergency_stops"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    activated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    deactivated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ListingDraft(Base):
+    """A listing change prepared by the Listing Optimization Agent (v1.0.3).
+
+    Nothing is published from a draft without approval.
+    """
+
+    __tablename__ = "listing_drafts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'pending_approval', 'approved', 'rejected', 'published', 'publish_failed')",
+            name="ck_listing_draft_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    listing_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("listings.id"), nullable=False, index=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("agent_runs.id"), nullable=True)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    keywords_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    attributes_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    approved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    publish_result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ListingQualityScore(Base):
+    """A stored listing quality score, for before and after comparison (v1.0.3)."""
+
+    __tablename__ = "listing_quality_scores"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    listing_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("listings.id"), nullable=False, index=True)
+    score: Mapped[int] = mapped_column(nullable=False, default=0)
+    completeness_score: Mapped[int] = mapped_column(nullable=False, default=0)
+    issues_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class OrderException(Base):
+    """An order exception detected by the Order Operations Agent (v1.0.5)."""
+
+    __tablename__ = "order_exceptions"
+    __table_args__ = (
+        CheckConstraint(
+            "exception_type IN ('payment_issue', 'fulfillment_delay', 'tracking_issue', 'late_delivery_risk', "
+            "'supplier_stock_issue', 'cancellation_request', 'failed_fulfillment')",
+            name="ck_order_exception_type",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'resolved', 'closed_unresolved')",
+            name="ck_order_exception_status",
+        ),
+        CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_order_exception_severity"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    order_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("orders.id"), nullable=False, index=True)
+    exception_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="warning")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    details_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Customer(Base):
+    """A buyer, as synced from a marketplace (v1.0.4)."""
+
+    __tablename__ = "customers"
+    __table_args__ = (UniqueConstraint("store_id", "provider_customer_id", name="uq_customer_store_provider"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("stores.id"), nullable=False, index=True)
+    provider_customer_id: Mapped[str] = mapped_column(String(300), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Conversation(Base):
+    """A customer support conversation (v1.0.4)."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('open', 'waiting_seller', 'waiting_customer', 'resolved', 'escalated')",
+            name="ck_conversation_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True, index=True)
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("customers.id"), nullable=True, index=True)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("orders.id"), nullable=True, index=True)
+    provider_conversation_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class CustomerMessage(Base):
+    """One message in a conversation (v1.0.4). Tenant scope is the conversation."""
+
+    __tablename__ = "customer_messages"
+    __table_args__ = (
+        CheckConstraint("direction IN ('inbound', 'outbound')", name="ck_customer_message_direction"),
+        CheckConstraint(
+            "classification IN ('question', 'shipping', 'return', 'refund', 'complaint', 'dispute', 'other', "
+            "'unclassified')",
+            name="ck_customer_message_classification",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("conversations.id"), nullable=False, index=True)
+    direction: Mapped[str] = mapped_column(String(20), nullable=False)
+    sender: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    classification: Mapped[str] = mapped_column(String(20), nullable=False, default="unclassified")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CompetitorTracking(Base):
+    """A configured competitor listing to watch (v1.0.2).
+
+    The competitor is a listing the seller has configured, identified
+    by its provider listing id and the store or provider it belongs
+    to. Only permitted public listing data is used.
+    """
+
+    __tablename__ = "competitor_trackings"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "product_id",
+            "provider",
+            "provider_listing_id",
+            name="uq_competitor_tracking",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("products.id"), nullable=True, index=True)
+    competitor_store_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("stores.id"), nullable=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    provider_listing_id: Mapped[str] = mapped_column(String(300), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class CompetitorSnapshot(Base):
+    """One observed state of a tracked competitor listing (v1.0.2).
+
+    Snapshots come from stored listings only. A snapshot is never
+    invented: a listing with no stored price has a null price here.
+    """
+
+    __tablename__ = "competitor_snapshots"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    tracking_id: Mapped[uuid.UUID] = mapped_column(
+        GUID, ForeignKey("competitor_trackings.id"), nullable=False, index=True
+    )
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price_minor: Mapped[int | None] = mapped_column(nullable=True)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    quantity: Mapped[int | None] = mapped_column(nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="unknown")
+    review_count: Mapped[int | None] = mapped_column(nullable=True)
+    average_rating: Mapped[float | None] = mapped_column(nullable=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SupportTemplate(Base):
+    """A seller response template for common support cases (v1.0.4)."""
+
+    __tablename__ = "support_templates"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_support_template_org_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    category: Mapped[str] = mapped_column(String(30), nullable=False, default="question")
+    body_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

@@ -31,13 +31,22 @@ import importlib.util as _importlib_util
 
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import IntegrationCapability, Plan  # noqa: E402
+from app.models import Agent, IntegrationCapability, Plan  # noqa: E402
 
 _MIGRATION_PATH = Path(__file__).resolve().parent.parent / "alembic" / "versions" / "0002_integrations.py"
 _migration_spec = _importlib_util.spec_from_file_location("migration_0002", _MIGRATION_PATH)
 _migration_module = _importlib_util.module_from_spec(_migration_spec)
 _migration_spec.loader.exec_module(_migration_module)
 CAPABILITIES_SEED = _migration_module.CAPABILITIES
+
+# Agent seed, loaded from migration 0004 so tests see the same
+# registry the database would have after migrating.
+_MIGRATION_0004_PATH = Path(__file__).resolve().parent.parent / "alembic" / "versions" / "0004_agents.py"
+_migration_0004_spec = _importlib_util.spec_from_file_location("migration_0004", _MIGRATION_0004_PATH)
+_migration_0004_module = _importlib_util.module_from_spec(_migration_0004_spec)
+_migration_0004_spec.loader.exec_module(_migration_0004_module)
+AGENTS_SEED = _migration_0004_module.AGENT_SEED
+AGENTS_DEFAULT_PERMISSIONS = _migration_0004_module.DEFAULT_PERMISSIONS
 
 TEST_DB = Path(__file__).resolve().parent.parent / "test.db"
 OUTBOX = Path(__file__).resolve().parent.parent / ".dev-outbox.jsonl"
@@ -67,6 +76,24 @@ def _setup_db():
                 operation=operation,
                 support_status=status,
                 notes=notes,
+            )
+        )
+    for name, description in AGENTS_SEED:
+        session.add(
+            Agent(
+                name=name,
+                version="1.0.0",
+                description=description,
+                default_permission=AGENTS_DEFAULT_PERMISSIONS[name],
+                config_schema_json={
+                    "enabled": True,
+                    "permission_level": AGENTS_DEFAULT_PERMISSIONS[name],
+                    "schedule": None,
+                    "model": "stub",
+                    "token_budget": 10000,
+                    "timeout_seconds": 300,
+                    "retry_limit": 2,
+                },
             )
         )
     session.commit()

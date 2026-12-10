@@ -46,5 +46,8 @@ celery_app.conf.update(
         "app.tasks.healthcheck": {"queue": "default"},
         "app.tasks.run_store_sync": {"queue": "sync"},
         "app.tasks.process_webhook": {"queue": "default"},
+        "app.tasks.run_agent_run": {"queue": "agents"},
+        "app.tasks.run_scheduled_research": {"queue": "agents"},
+        "app.tasks.recompute_inventory_alerts": {"queue": "default"},
     },
 )

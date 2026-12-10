@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 0.9.0
+Version: 1.0.5
 Date: 2026-12-10
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 3 (v0.7, v0.8, and v0.9) complete locally, build and verify only, except one v0.7 item (see below). Nothing has been pushed to GitHub in this phase yet. Remote head is still b379523c (Phase 2).
+Status: Phase 4 (v1.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, and v1.0.5) complete locally, build and verify only, except one v1.0.4 item (see below). Nothing has been pushed to GitHub in this phase yet. Remote head is still 80cd6d4f (Phase 3).
 
 ## What v0.1 was
 
@@ -141,6 +141,111 @@ Inventory and Supplier Intelligence, 18 of 18 items:
 - Alternative supplier suggestions: the supplier-matches endpoint lists unmapped supplier products matched by GTIN, SKU, title, or text similarity, sorted by confidence, alongside mapped suppliers.
 - Discontinued candidates: a supplier product not checked in 90 days whose latest availability is out of stock is flagged as a candidate on reliability refresh, labelled a candidate, not confirmed.
 
+## What is done in v1.0
+
+AI Agent Infrastructure, 17 of 17 items:
+
+- LangGraph 0.6.7 integration: each workflow agent run is a seven-node state graph (load_context, analyze, decide, approval_gate, execute, verify, finalize) with an in-memory MemorySaver checkpointer shared by the process.
+- Agent registry: `app/agents/registry.py` with all eight agents (five LangGraph workflow agents, three deterministic), restrictive default permissions matching ARCHITECTURE.md section 4, and the `agents` table seeded by migration 0004 with the same eight names.
+- Agent configuration system: `agent_configs` table with enabled, permission level, schedule, model, token budget, timeout, retry limit, and settings; GET and PATCH `/api/v1/agents/{agent_name}/config` endpoints; defaults come from the registry when no config row exists.
+- Agent execution engine: `app/agents/engine.py` runs LangGraph graphs for the five workflow agents and direct deterministic runs for the three deterministic agents.
+- Shared state: `AgentState` TypedDict and `new_state`, JSON-serializable so the checkpointer can persist it.
+- Business context retrieval: `app/agents/context.py` builds one shared context per organization from counts and stored facts only, with no buyer PII and no marketplace calls.
+- Structured AI outputs: `DecisionOutput` Pydantic model; every handler result is validated before it is stored.
+- Tool registry: `app/agents/tools.py` with 14 tools wrapping the Phase 3 intelligence modules (research, profit, inventory, supplier reliability and matches, listing quality and draft text, competitor compare and snapshots, support classify and order context and draft reply, order exception detection). Every call is timed and stored as an `agent_tool_calls` row.
+- Model routing: `app/agents/model.py` routes through LiteLLM 1.100.4, or the deterministic stub provider when no API key is configured or the model is `stub`. The stub returns template JSON built only from its inputs and labels itself as the stub provider.
+- Token tracking: the router accumulates tokens per run, tool calls record their tokens, and the run total is the sum. A run that would exceed its token budget stops with `token_budget_exceeded`.
+- Agent timeouts: checked at the start of every graph node; a run that exceeds its timeout is recorded as `timed_out`.
+- Retries: handler failures in the analyze node are retried up to the configured retry limit, then recorded with an error code. Celery tasks retry with backoff.
+- Execution persistence: `agent_runs`, `agent_run_steps` (one row per graph node), `agent_tool_calls`, `decisions`, `approvals`, and `execution_history` tables, all created by migration 0004 with row level security on the tenant tables in PostgreSQL.
+- Agent tracing: run steps, tool calls, and decisions are readable per run through the API and shown on the `/agents` page.
+- Human approval interrupts: the approval gate uses a LangGraph interrupt. A run that needs approval pauses with status `waiting_approval` and resumes only when a human approves or rejects it in the Approval Centre. If no checkpoint exists on resume (for example after a process restart), the engine falls back to the stored decision and approval rows.
+- Failure recovery: failed and timed out runs can be retried as a new run with the same inputs (`POST /api/v1/agents/runs/{run_id}/retry`); errors are recorded on the run with an error code and message.
+- Agent test framework: `tests/test_phase4.py` with 20 tests using the stub provider; no test makes a live model call.
+
+## What is done in v1.0.1
+
+Product Research Agent, 12 of 12 items:
+
+- Product discovery workflow: the agent evaluates stored products through the research tool and ranks them by total score.
+- Trend analysis, demand analysis, competition analysis: the research dimensions trend momentum, demand, sales velocity, and competition, plus the category trends tool.
+- Supplier matching: deterministic supplier matches by GTIN, SKU, title, or text similarity through the supplier matches tool.
+- Profitability integration: the profitability dimension from the latest stored profit calculation for the product.
+- Risk evaluation: returns risk and compliance completeness dimensions, plus the decision risk assessment.
+- Explainable ranking: dimension scores, evidence, missing data, and confidence are stored per result; the total is a weighted mean over available dimensions only.
+- Research history: every agent run stores a `research_runs` row with `product_research_results` rows; the `/research` page shows them.
+- Research reports: the ranked product list is stored in the run output and in research results.
+- Product watchlists: `watchlist_product_ids` in the run inputs adds products to `product_watchlists`.
+- Scheduled research: Celery task `run_scheduled_research` runs the product research agent for an organization when its config has a schedule. Celery Beat wiring for the schedule is a deployment concern, not a code change here.
+
+## What is done in v1.0.2
+
+Competitor Intelligence Agent, 9 of 9 items:
+
+- Competitor tracking configuration: create and list trackings with provider, provider listing id, product link, and enabled flag.
+- Competitor product mapping: a tracking links to a product in the organization.
+- Price monitoring: snapshots capture the stored listing price; price increases and decreases are detected.
+- Listing comparison: the competitor compare tool lists stored listings for a product across stores with lowest, highest, and spread.
+- Availability monitoring: quantity and status are captured in snapshots; availability and quantity changes are detected.
+- Review monitoring where supported: snapshots store review count and average rating, but no provider returns review data through a permitted source, so the report records review data as unavailable.
+- Competitor change detection: snapshot comparison reports price, title, description, availability, and quantity changes; a missing value is reported as unavailable, never guessed.
+- Competitive alerts: `GET /api/v1/competitor-alerts` lists the latest detected changes across enabled trackings.
+- Historical reports: `GET /api/v1/competitor-trackings/{tracking_id}/report` returns snapshots, changes, price history, and lowest and highest prices.
+
+## What is done in v1.0.3
+
+Listing Optimization Agent, 11 of 11 items:
+
+- Listing quality analyzer: deterministic score from 0 to 100 with issues, plus a quality endpoint that stores the score.
+- Title optimizer: deterministic title from stored brand and name, within the marketplace title limit (Shopify 140, eBay 80, Amazon 200), polished through the model router.
+- Description generator: deterministic description from stored product fields.
+- Keyword suggestions: keywords from stored name, brand, and category.
+- Product attribute analysis: brand, category, GTIN, and SKU attributes from stored fields.
+- Listing completeness score: completeness from stored identifier, category, description, and brand.
+- Marketplace-specific optimization: title length limits per provider.
+- Before-and-after comparison: draft responses include the original listing title, description, and price alongside the draft title and description.
+- Draft management: create, list per listing, list all, get, approve, and reject drafts.
+- Approval workflow: drafts are approved by a human before publishing; the agent run itself waits at the approval gate.
+- Authorized publishing integration: `publish_listing_draft` on `BaseAdapter`, called only after approval and a permission check. No adapter implements it yet; it raises `NotSupportedError`, and the engine records the attempt as not supported with the draft marked `publish_failed`, instead of pretending it was published.
+
+## What is done in v1.0.4
+
+Customer Support Agent, 10 of 11 items. The one item not done is customer message synchronization (see below):
+
+- Message classification: deterministic keyword rules (dispute, refund, complaint, return, shipping, question, other). Sensitive cases (refund, dispute) are always escalated.
+- Customer context retrieval: customer, conversation, and order context from stored records.
+- Order information retrieval: the support order context tool returns a stored order with items, status, total, tracking number, and carrier.
+- Response generation: reply drafts from a template or the deterministic stub provider, using stored order context only.
+- Response templates: create and list templates per organization and category, with `{order_number}` placeholders filled from stored data.
+- Conversation history: conversations list messages in order, with direction, sender, body, and classification.
+- Escalation workflow: sensitive cases are escalated automatically by the agent; a human can escalate any conversation.
+- Human approval: sending a reply needs approval in the Approval Centre, or a human sending directly from the conversation.
+- Authorized message sending: `send_message` on `BaseAdapter`, called only after approval and a permission check. No adapter implements it yet; it raises `NotSupportedError`, and no outbound message row is created, instead of pretending a message was sent.
+- Customer support analytics: counts from stored messages only, by status, classification, and direction.
+- Not done: customer message synchronization. No adapter supports listing or syncing customer messages from a marketplace, and no message sync type exists, so conversations are created from stored data only. The checklist item stays unticked.
+
+## What is done in v1.0.5
+
+Order Operations Agent, 12 of 12 items:
+
+- Order monitoring: the agent checks stored orders, and `POST /api/v1/orders/scan` scans stored orders for exceptions.
+- Payment issue detection: orders with a payment failure status are flagged as `payment_issue` (critical).
+- Fulfillment monitoring: orders unfulfilled for 3 days or more are flagged as `fulfillment_delay`.
+- Tracking validation: fulfilled orders with no tracking number stored are flagged as `tracking_issue`.
+- Late shipment detection: orders unfulfilled for 7 days or more are flagged as `late_delivery_risk` (critical).
+- Supplier stock issue detection: unfulfilled orders whose products have no available stock in any stored level are flagged as `supplier_stock_issue`.
+- Cancellation request detection: orders with a cancellation requested status are flagged as `cancellation_request`.
+- Order exception classification: seven exception types with severity, stored as `order_exceptions` rows. Scanning is idempotent: an open exception of the same type for the same order is reused, not duplicated.
+- Resolution recommendations: deterministic recommendations per exception type.
+- Approval workflow: resolutions need approval in the Approval Centre before they run.
+- Authorized action execution: after approval, the engine marks exceptions in progress with the approved resolution recorded. Marketplace cancellation and refund actions are not executed by any adapter, because no adapter supports them.
+- Resolution verification: the verify node re-reads the exception rows after execution and records whether the state change held.
+
+## Decisions settled in Phase 4
+
+- Agent orchestration with LangGraph and LiteLLM: seven-node state graph per workflow agent, in-memory checkpointer with a database resume fallback, stub provider when no key is configured, deterministic agents running Phase 3 modules directly, `agent_id` storing the registered agent name, permission check order (emergency stop, permission level, spending limit, approval), and adapter publish/send methods raising NotSupportedError until a live test account verifies them. See docs/decisions/0008-agent-orchestration.md.
+- The eight-agent count is honest: five LangGraph workflow agents (product research, competitor intelligence, listing optimization, customer support, order operations) plus the three deterministic intelligence agents from Phase 3 (inventory, profit, supplier), all registered in the same registry and visible through the same configuration, runs, and execution history.
+
 ## Decisions settled in Phase 3
 
 - Profit formula v1: deterministic, integer minor units, basis points, break-even with tax and percentage fees in the denominator, no seeded fee rate, stored rates only for currency conversion. See docs/decisions/0005-profit-formula.md.
@@ -159,6 +264,14 @@ Inventory and Supplier Intelligence, 18 of 18 items:
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 4
+
+- Backend test suite: 120 passed, 0 failed, against SQLite, run with scripts/test.sh (100 tests from Phases 0 to 3 plus 20 new tests in `tests/test_phase4.py`). The new tests cover the registry (8 agents, 5 LangGraph and 3 deterministic), config update and read, a product research run completing with a decision, steps, tool calls, and a stored research run, watchlists, competitor price change detection with snapshots, alerts, and historical reports, competitor data unavailable, the listing agent approval flow ending in a verified `not_supported` publish with the draft marked `publish_failed`, approval rejection stopping the publish, the listing quality endpoint and manual draft flow with before-and-after fields, support classification with sensitive escalation and a verified `not_supported` send, support templates and analytics, order scan idempotency and resolution, the order agent approval flow marking exceptions in progress, the three deterministic agents, permission upsert with a spending limit check, emergency stop blocking runs, token budget exceeded failing a run with retry, cross tenant 404s, and the stub model router.
+- Alembic migration 0004: upgrade to head and downgrade to 0003 and back, run against a live PostgreSQL 16 database (`sellerpilot_test` database on localhost). After upgrade: 65 tables, revision 0004, 8 seeded agents, 4 plans, 31 capability rows, 0 live marketplace operations seeded `supported`, and row level security enabled on the Phase 4 tenant tables including `agent_runs`. Downgrade to 0003 left 46 tables with the Phase 4 tables gone, then upgrade back to head returned to 0004 with 65 tables and 8 agents. The SQLite migration test in the suite covers the same upgrade and downgrade path and the 8 seeded agent names.
+- Frontend: typecheck, lint, and production build all run on this VM and all passed. Build produced 17 static pages, including the new `/agents` (AI agent workforce dashboard with execution history and run detail) and `/approvals` (Approval Centre) pages, showing real stored data only.
+- Ruff: check and format both pass on the backend (app and tests). Two real bugs were found by the new tests and fixed during verification: `AgentEngine.run` was shadowed by the `self.run` attribute holding the AgentRun row, so starting a run raised `TypeError: 'AgentRun' object is not callable`; the method is now `execute`. The `AgentRun` model has no `updated_at` column (it has `started_at` and `finished_at`), so the run serializer now returns those.
+- pip-audit: 97 known vulnerabilities were reported at first (pillow 11.3.0, cryptography 46.0.3, litellm 1.80.17, langgraph 0.6.7 and its checkpoint and sdk packages). Upgrading cryptography to 50.0.0, pillow to 13.0.0, and litellm to 1.100.4 cleared 91 of them; the Phase 4 and integration tests were re-run after the upgrades (58 passed). 6 advisories remain, all in the langgraph stack (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240), whose fixes need langgraph 1.x (currently a release candidate) and checkpoint 3.x/4.x, so they are recorded as a known limitation, not upgraded in this phase.
 
 ## Verification actually run in Phase 3
 
@@ -189,7 +302,8 @@ Inventory and Supplier Intelligence, 18 of 18 items:
 
 - No live integration. The adapters, OAuth flows, token encryption, webhooks, rate limiting, retries, idempotency, and sync logic are built and stub-verified, but no eBay, Amazon SP-API, Shopify, or supplier account is connected, and no real sync has run.
 - Live acceptance for v0.5 and v0.6 is BLOCKED: real test accounts can connect and synchronize supported data is not verified, because no test accounts exist. That is an Aqib-only step.
-- No agents as running code, no billing, no production deployment, no beta sellers, no public launch.
+- No live LLM run. The agents run with the stub provider only; no LLM API key exists, so no real model call has been made. Live agent runs are BLOCKED until Aqib supplies a key.
+- No billing, no production deployment, no beta sellers, no public launch.
 - No license file. A license is added before any public release or open source distribution.
 
 ## Honest counts
@@ -214,11 +328,16 @@ Inventory and Supplier Intelligence, 18 of 18 items:
 - Access tokens are stored in browser localStorage in the frontend. An HttpOnly cookie session is a later security improvement, recorded here and not claimed as done.
 - Server to server API keys are not built in v0.3. That is a v0.3 follow up, recorded in ARCHITECTURE.md section 19.
 - The frontend build, typecheck, lint, ruff, and pip-audit results are in the verification section above and in the Phase 1 report. All of them ran and passed in Phase 1.
+- The langgraph stack has 6 known pip-audit advisories (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240) whose fixes need langgraph 1.x, currently a release candidate, and checkpoint 3.x/4.x. They are not upgraded in this phase; see docs/decisions/0008-agent-orchestration.md.
+- The agent checkpointer is in-memory per process. The database rows are the durable record, and resume falls back to them when no checkpoint exists, but the fallback path is not covered by a restart test.
+- Customer message synchronization is not built (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data. Publishing a listing draft and sending a customer message are also not supported by any adapter yet; approved attempts are recorded as not supported.
 
 ## Next version
 
-v1.0, AI Agent Infrastructure. Planned work: LangGraph integration, agent registry, agent configuration, agent execution engine, shared state, business context retrieval, structured AI outputs, tool registry, model routing, token tracking, timeouts, retries, execution persistence, tracing, human approval interrupts, failure recovery, and an agent test framework. See ROADMAP.md.
+v1.1, Automation and Decision Engine. Planned work: shared decision engine, business rule engine, trigger based workflows, scheduled workflows, event driven workflows, agent collaboration, cross agent task delegation, decision confidence, financial impact estimation, risk evaluation, policy enforcement, human approval center, execution history, execution verification, emergency stop, and automation configuration. See ROADMAP.md.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
+
+The one unticked Phase 4 item is customer message synchronization (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data.
 
 The one unticked Phase 3 item is product synchronization status (v0.7): no dedicated per-product sync status field exists. Sync activity is traceable through product history rows with source `sync` and store sync runs.

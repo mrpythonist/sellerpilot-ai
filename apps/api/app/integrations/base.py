@@ -179,6 +179,26 @@ class BaseAdapter(ABC):
         """
         raise NotSupportedError("subscribe_webhooks", self.provider)
 
+    def publish_listing_draft(self, *, access_token: str, draft_payload: dict, shop: str | None = None) -> dict:
+        """Publish a listing draft. No adapter supports this yet.
+
+        Publishing is a controlled action: it only happens after human
+        approval, through the agent engine. Adapters raise
+        NotSupportedError until a live test account verifies the
+        operation for that provider.
+        """
+        raise NotSupportedError("publish_listing", self.provider)
+
+    def send_message(self, *, access_token: str, message_payload: dict, shop: str | None = None) -> dict:
+        """Send a customer message. No adapter supports this yet.
+
+        Sending is a controlled action: it only happens after human
+        approval, through the agent engine. Adapters raise
+        NotSupportedError until a live test account verifies the
+        operation for that provider.
+        """
+        raise NotSupportedError("send_message", self.provider)
+
     def health(self) -> dict:
         return {"provider": self.provider, "api_version": self.api_version, "live_verified": False}
 

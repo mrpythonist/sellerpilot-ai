@@ -28,6 +28,19 @@ class Settings(BaseSettings):
 
     token_encryption_key: str = "change-me-to-a-32-byte-base64-key"
 
+    # LLM provider through LiteLLM (v1.0). Agent reasoning and draft
+    # text only, never profit figures. With no key configured the
+    # model name stays "stub" and agents use the deterministic stub
+    # provider in app/agents/model.py. No live model call is made
+    # without a key, and no key is ever logged.
+    llm_api_key: str = ""
+    llm_model: str = "stub"
+    llm_base_url: str = ""
+    litellm_api_key: str = ""
+    agent_default_timeout_seconds: int = 300
+    agent_default_retry_limit: int = 2
+    agent_default_token_budget: int = 10000
+
     # Marketplace integrations (v0.4-v0.6). All values are placeholders
     # until Aqib registers the OAuth apps and supplies real credentials.
     # No real marketplace account is connected in this repository.

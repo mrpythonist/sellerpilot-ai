@@ -416,3 +416,71 @@ class InventoryAdjustIn(BaseModel):
 
 class AlertResolveIn(BaseModel):
     status: str = Field(default="resolved", max_length=20)
+
+
+class AgentConfigUpdateIn(BaseModel):
+    enabled: bool | None = None
+    permission_level: str | None = Field(default=None, max_length=20)
+    schedule: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=100)
+    token_budget: int | None = Field(default=None, ge=0)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
+    retry_limit: int | None = Field(default=None, ge=0, le=5)
+    settings: dict = Field(default_factory=dict)
+
+
+class AgentRunStartIn(BaseModel):
+    inputs: dict = Field(default_factory=dict)
+    trigger: str = Field(default="manual", max_length=30)
+    correlation_id: str | None = Field(default=None, max_length=100)
+
+
+class ApprovalDecisionIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class PermissionUpdateIn(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=100)
+    action_type: str = Field(min_length=1, max_length=30)
+    store_id: uuid.UUID | None = None
+    permission_level: str = Field(min_length=1, max_length=20)
+    requires_approval: bool = True
+    spending_limit_minor: int | None = Field(default=None, ge=0)
+
+
+class EmergencyStopIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class ListingDraftCreateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    description: str | None = None
+    keywords: list[str] = Field(default_factory=list)
+    attributes: dict = Field(default_factory=dict)
+
+
+class OrderExceptionResolveIn(BaseModel):
+    resolution: str = Field(min_length=1, max_length=2000)
+    status: str = Field(default="resolved", max_length=20)
+
+
+class SupportTemplateCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=30)
+    body_template: str = Field(min_length=1)
+
+
+class SupportDraftIn(BaseModel):
+    template_id: uuid.UUID | None = None
+
+
+class SupportSendIn(BaseModel):
+    body: str = Field(min_length=1)
+
+
+class CompetitorTrackingCreateIn(BaseModel):
+    product_id: uuid.UUID | None = None
+    competitor_store_id: uuid.UUID | None = None
+    provider: str = Field(min_length=1, max_length=30)
+    provider_listing_id: str = Field(min_length=1, max_length=300)
+    enabled: bool = True

@@ -349,6 +349,107 @@ export type SupplierReliability = {
   discontinued_candidates?: number;
 };
 
+export type Agent = {
+  name: string;
+  version: string;
+  kind: string;
+  description: string;
+  default_permission: string;
+  allowed_tools: string[];
+  enabled: boolean;
+  permission_level: string;
+  schedule: string | null;
+  model: string;
+  token_budget: number;
+  timeout_seconds: number;
+  retry_limit: number;
+  settings: Record<string, unknown>;
+  last_run: AgentRun | null;
+};
+
+export type AgentRun = {
+  id: string;
+  agent_id: string;
+  trigger: string;
+  status: string;
+  correlation_id: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  tokens_used: number;
+  duration_ms: number | null;
+  error_code: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+};
+
+export type AgentStep = {
+  id: string;
+  step_name: string;
+  status: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  duration_ms: number | null;
+  created_at: string;
+};
+
+export type AgentToolCall = {
+  id: string;
+  tool_name: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  duration_ms: number | null;
+  tokens_used: number;
+  created_at: string;
+};
+
+export type Decision = {
+  id: string;
+  agent_run_id: string | null;
+  trigger: string;
+  analysis: string;
+  recommendation: string;
+  confidence: number;
+  confidence_reason: string;
+  estimated_financial_impact_minor: number | null;
+  financial_impact_calculable: boolean;
+  risk_assessment: string;
+  required_permission: string;
+  execution_status: string;
+  verification_result: string | null;
+  evidence: Record<string, unknown>;
+  data_sources: Record<string, unknown>;
+  created_at: string;
+};
+
+export type Approval = {
+  id: string;
+  agent_run_id: string | null;
+  decision_id: string | null;
+  action_type: string;
+  action_payload: Record<string, unknown>;
+  requested_by: string;
+  requested_at: string;
+  status: string;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+};
+
+export type ExecutionHistoryRow = {
+  id: string;
+  agent_run_id: string | null;
+  decision_id: string | null;
+  approval_id: string | null;
+  action_type: string;
+  status: string;
+  result: Record<string, unknown>;
+  verified: boolean;
+  verified_at: string | null;
+  created_at: string;
+};
+
 export function formatMoney(minor: number | null | undefined, currencyCode = "USD"): string {
   if (minor === null || minor === undefined) return "n/a";
   return `${(minor / 100).toFixed(2)} ${currencyCode}`;
@@ -639,6 +740,62 @@ export const api = {
     }),
   listSupplierAlerts: (organizationId: string, supplierId: string) =>
     request<SupplierAlert[]>(`/api/v1/suppliers/${supplierId}/alerts?organization_id=${organizationId}`),
+  listAgents: (organizationId: string) =>
+    request<Agent[]>(`/api/v1/agents?organization_id=${organizationId}`),
+  updateAgentConfig: (organizationId: string, agentName: string, payload: Record<string, unknown>) =>
+    request<Agent>(`/api/v1/agents/${agentName}/config?organization_id=${organizationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  startAgentRun: (organizationId: string, agentName: string, inputs: Record<string, unknown> = {}) =>
+    request<AgentRun>(`/api/v1/agents/${agentName}/runs?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ inputs }),
+    }),
+  listAgentRuns: (organizationId: string, agentId?: string) => {
+    const query = new URLSearchParams({ organization_id: organizationId });
+    if (agentId) query.set("agent_id", agentId);
+    return request<AgentRun[]>(`/api/v1/agents/runs?${query.toString()}`);
+  },
+  getAgentRun: (organizationId: string, runId: string) =>
+    request<AgentRun>(`/api/v1/agents/runs/${runId}?organization_id=${organizationId}`),
+  listAgentRunSteps: (organizationId: string, runId: string) =>
+    request<AgentStep[]>(`/api/v1/agents/runs/${runId}/steps?organization_id=${organizationId}`),
+  listAgentRunToolCalls: (organizationId: string, runId: string) =>
+    request<AgentToolCall[]>(`/api/v1/agents/runs/${runId}/tool-calls?organization_id=${organizationId}`),
+  listAgentRunDecisions: (organizationId: string, runId: string) =>
+    request<Decision[]>(`/api/v1/agents/runs/${runId}/decisions?organization_id=${organizationId}`),
+  retryAgentRun: (organizationId: string, runId: string) =>
+    request<AgentRun>(`/api/v1/agents/runs/${runId}/retry?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
+  listApprovals: (organizationId: string, status?: string) => {
+    const query = new URLSearchParams({ organization_id: organizationId });
+    if (status) query.set("status", status);
+    return request<Approval[]>(`/api/v1/approvals?${query.toString()}`);
+  },
+  decideApproval: (organizationId: string, approvalId: string, decision: "approve" | "reject", reason?: string) =>
+    request<{ approval: Approval; run: AgentRun }>(
+      `/api/v1/approvals/${approvalId}/${decision}?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({ reason: reason || null }) },
+    ),
+  listDecisions: (organizationId: string) =>
+    request<Decision[]>(`/api/v1/decisions?organization_id=${organizationId}`),
+  listExecutionHistory: (organizationId: string) =>
+    request<ExecutionHistoryRow[]>(`/api/v1/executions?organization_id=${organizationId}`),
+  getEmergencyStop: (organizationId: string) =>
+    request<{ active: boolean; reason: string | null; activated_by_user_id: string | null; activated_at: string | null }>(
+      `/api/v1/permissions/emergency-stop?organization_id=${organizationId}`,
+    ),
+  activateEmergencyStop: (organizationId: string, reason?: string) =>
+    request<{ active: boolean; reason: string | null }>(`/api/v1/permissions/emergency-stop?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason || null }),
+    }),
+  releaseEmergencyStop: (organizationId: string) =>
+    request<{ active: boolean }>(`/api/v1/permissions/emergency-stop/release?organization_id=${organizationId}`, {
+      method: "POST",
+    }),
   health: async () => {
     const response = await fetch(`${API_URL}/health`);
     return response.json();

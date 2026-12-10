@@ -69,6 +69,25 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         "reorder_recommendations",
         "supplier_alerts",
         "supplier_reliability_scores",
+        "agents",
+        "agent_configs",
+        "agent_runs",
+        "agent_run_steps",
+        "agent_tool_calls",
+        "decisions",
+        "approvals",
+        "execution_history",
+        "permissions",
+        "emergency_stops",
+        "listing_drafts",
+        "listing_quality_scores",
+        "order_exceptions",
+        "customers",
+        "conversations",
+        "customer_messages",
+        "competitor_trackings",
+        "competitor_snapshots",
+        "support_templates",
     ):
         assert expected in tables, f"missing table {expected}"
     with engine.connect() as conn:
@@ -85,6 +104,26 @@ def test_migration_upgrade_and_downgrade(tmp_path):
             )
         ).scalar_one()
         assert live_supported == 0, "live marketplace operations must not be seeded as supported"
+        agent_count = conn.execute(text("SELECT COUNT(*) FROM agents")).scalar_one()
+        assert agent_count == 8, f"expected 8 seeded agents, got {agent_count}"
+        agent_names = {row[0] for row in conn.execute(text("SELECT name FROM agents"))}
+        assert agent_names == {
+            "product_research",
+            "competitor_intelligence",
+            "listing_optimization",
+            "inventory_intelligence",
+            "profit_intelligence",
+            "supplier_intelligence",
+            "customer_support",
+            "order_operations",
+        }
+    command.downgrade(alembic_cfg, "0003")
+    inspector = inspect(engine)
+    remaining = set(inspector.get_table_names())
+    assert "agent_runs" not in remaining
+    assert "listing_drafts" not in remaining
+    assert "competitor_snapshots" not in remaining
+    assert "profit_calculations" in remaining
     command.downgrade(alembic_cfg, "0002")
     inspector = inspect(engine)
     remaining = set(inspector.get_table_names())

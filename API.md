@@ -1,7 +1,7 @@
 # SellerPilot AI API
 
-Version: 0.9
-Status: Conventions plus the implemented v0.2 to v0.9 endpoints: health, auth, organizations, members, stores, integrations and webhooks, products, research, inventory, profit, and suppliers. The remaining endpoints in section 3 are planned, not built.
+Version: 1.0.5
+Status: Conventions plus the implemented v0.2 to v1.0.5 endpoints: health, auth, organizations, members, stores, integrations and webhooks, products, research, listings with quality scores and drafts, inventory, profit, suppliers, orders with exceptions, customer support, agents, decisions and approvals, permissions with emergency stop, and dashboard. The remaining endpoints in section 3 are planned, not built.
 
 Base URL in development: `http://localhost:8000`
 Base path: `/api/v1`
@@ -201,10 +201,14 @@ Built in v0.7. Research is computed from stored data only: synced orders and lis
 
 ### 3.6 Listings
 
-- `GET /api/v1/listings` - list listings, with filters for store, product, and status. Read-only sync path built in v0.5; quality scores and drafts are v0.7 and later.
-- `GET /api/v1/listings/{listing_id}` - get a listing with its quality score. Not built; v0.7 and later.
+Built in v1.0.3, with quality scores and drafts. The read-only sync path was built in v0.5. Publishing an approved draft calls the adapter `publish_listing_draft` method; no adapter supports it yet, so an approved publish attempt is recorded as not supported with the draft marked `publish_failed`.
+
+- `GET /api/v1/listings` - list listings, with filters for store, product, and status.
+- `GET /api/v1/listings/{listing_id}` - get a listing with its quality score.
+- `GET /api/v1/listings/{listing_id}/quality` - get or compute the quality score for a listing.
 - `GET /api/v1/listings/{listing_id}/drafts` - list drafts for a listing.
 - `POST /api/v1/listings/{listing_id}/drafts` - create a draft, manually or from an agent run.
+- `GET /api/v1/drafts` - list all drafts for the organization.
 - `GET /api/v1/listings/drafts/{draft_id}` - get a draft with before and after comparison.
 - `POST /api/v1/listings/drafts/{draft_id}/approve` - approve a draft.
 - `POST /api/v1/listings/drafts/{draft_id}/reject` - reject a draft with a reason.
@@ -256,21 +260,44 @@ Built in v0.8. All figures are deterministic, from formula version 1 in `app/int
 
 ### 3.10 Orders
 
-- `GET /api/v1/orders` - list orders, with filters for store, status, and date. Read-only sync path built in v0.5; exceptions are v1.0.5.
-- `GET /api/v1/orders/{order_id}` - get an order with items, tracking, and exceptions. Not built; v1.0.5.
+Built in v1.0.5, with exceptions. The read-only sync path was built in v0.5.
+
+- `GET /api/v1/orders` - list orders, with filters for store, status, and date.
+- `GET /api/v1/orders/{order_id}` - get an order with items, tracking, and exceptions.
 - `GET /api/v1/orders/exceptions` - list open order exceptions.
 - `GET /api/v1/orders/exceptions/{exception_id}` - get an exception with its resolution options.
 - `POST /api/v1/orders/exceptions/{exception_id}/resolve` - execute an approved resolution. Requires an approval id where approval is required.
+- `POST /api/v1/orders/scan` - scan stored orders for exceptions, idempotently.
 
 ### 3.11 Customer support
+
+Built in v1.0.4. Customer message synchronization is not built: no adapter supports syncing customer messages, so conversations exist only from stored data. Sending an approved reply calls the adapter `send_message` method; no adapter supports it yet, so an approved send is recorded as not supported.
 
 - `GET /api/v1/support/conversations` - list conversations, with filters for status and store.
 - `GET /api/v1/support/conversations/{conversation_id}` - get a conversation with message history.
 - `POST /api/v1/support/conversations/{conversation_id}/draft` - create a reply draft.
 - `POST /api/v1/support/conversations/{conversation_id}/send` - send an approved reply through the marketplace messaging API.
 - `POST /api/v1/support/conversations/{conversation_id}/escalate` - escalate a conversation to a seller.
+- `GET /api/v1/support/templates` - list response templates.
+- `POST /api/v1/support/templates` - create a response template.
+- `GET /api/v1/support/analytics` - support counts from stored messages only, by status, classification, and direction.
+
+### 3.11a Competitor intelligence
+
+Built in v1.0.2. Review data is recorded as unavailable because no provider returns it through a permitted source.
+
+- `POST /api/v1/competitor-trackings` - create a competitor tracking.
+- `GET /api/v1/competitor-trackings` - list competitor trackings.
+- `GET /api/v1/competitor-trackings/{tracking_id}` - get a tracking.
+- `POST /api/v1/competitor-trackings/{tracking_id}/snapshots` - capture a snapshot from stored listings.
+- `GET /api/v1/competitor-trackings/{tracking_id}/snapshots` - list snapshots.
+- `GET /api/v1/competitor-trackings/{tracking_id}/changes` - list detected changes.
+- `GET /api/v1/competitor-alerts` - list the latest detected changes across enabled trackings.
+- `GET /api/v1/competitor-trackings/{tracking_id}/report` - historical report with snapshots, changes, price history, and lowest and highest prices.
 
 ### 3.12 Agents
+
+Built in v1.0, with LangGraph orchestration, shared business context, structured decisions, token tracking, timeouts, retries, execution persistence, tracing, human approval interrupts, and failure recovery. No live LLM call has been made; runs use the stub provider until an LLM API key is configured.
 
 - `GET /api/v1/agents` - list registered agents with their description and default permission.
 - `GET /api/v1/agents/{agent_name}` - get an agent with its configuration schema.
@@ -279,8 +306,14 @@ Built in v0.8. All figures are deterministic, from formula version 1 in `app/int
 - `POST /api/v1/agents/{agent_name}/runs` - start an agent run. Body: trigger, inputs. Returns a run id.
 - `GET /api/v1/agents/runs/{run_id}` - get a run with its steps, tool calls, token use, and status.
 - `GET /api/v1/agents/runs` - list runs, with filters for agent, status, and date.
+- `GET /api/v1/agents/runs/{run_id}/steps` - list the run steps (LangGraph node trace).
+- `GET /api/v1/agents/runs/{run_id}/tool-calls` - list the run tool calls.
+- `GET /api/v1/agents/runs/{run_id}/decisions` - list the run decisions.
+- `POST /api/v1/agents/runs/{run_id}/retry` - retry a failed or timed out run as a new run with the same inputs.
 
 ### 3.13 Decisions and approvals
+
+Built in v1.0. Approving or rejecting an approval resumes the waiting agent run.
 
 - `GET /api/v1/decisions` - list decisions, with filters for agent, status, and date.
 - `GET /api/v1/decisions/{decision_id}` - get a decision record with trigger, evidence, sources, analysis, recommendation, confidence, financial impact, risk, required permission, and verification result.
@@ -292,8 +325,11 @@ Built in v0.8. All figures are deterministic, from formula version 1 in `app/int
 
 ### 3.14 Permissions
 
+Built in v1.0. Per-agent, per-store, per-action levels with Observe, Recommend, Draft, Approve, and Execute; the most restrictive setting applies. Check order: emergency stop, permission level, spending limit, approval.
+
 - `GET /api/v1/permissions` - list permission settings for the organization.
 - `PATCH /api/v1/permissions` - update a permission setting. Owner and admin only.
+- `GET /api/v1/permissions/emergency-stop` - get the emergency stop state.
 - `POST /api/v1/permissions/emergency-stop` - activate the emergency stop. Owner and admin only.
 - `POST /api/v1/permissions/emergency-stop/release` - release the emergency stop. Owner and admin only.
 

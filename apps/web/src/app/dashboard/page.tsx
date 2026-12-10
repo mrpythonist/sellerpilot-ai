@@ -68,8 +68,14 @@ export default function DashboardPage() {
         <a className="mr-4 text-brand-600 underline" href="/profit">
           Profit intelligence
         </a>
-        <a className="text-brand-600 underline" href="/inventory">
+        <a className="mr-4 text-brand-600 underline" href="/inventory">
           Inventory
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/agents">
+          AI agents
+        </a>
+        <a className="text-brand-600 underline" href="/approvals">
+          Approval Centre
         </a>
       </p>
       <section className="mt-6">
