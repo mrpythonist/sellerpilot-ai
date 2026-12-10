@@ -1,7 +1,7 @@
 # SellerPilot AI Database
 
-Version: 0.1
-Status: Design only. No database, migration, or table exists yet in v0.1.
+Version: 0.3
+Status: Design, with the v0.2/v0.3 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Later tables are added by later migrations.
 
 Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See ARCHITECTURE.md for the system design.
 
@@ -10,7 +10,7 @@ Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and
 - PostgreSQL is the only system of record for business data.
 - Every business table has an `organization_id`. Every query for business data includes it.
 - Every table has `id` as a UUID, `created_at`, and `updated_at` in UTC.
-- Money is stored in minor units with a currency code, for example cents with USD, or as a decimal with a currency code. The exact representation is settled in v0.2 and recorded in API.md. Do not mix representations.
+- Money is stored in integer minor units with a currency code, for example cents with USD, settled in v0.2 and recorded in API.md. Do not mix representations.
 - No business data is stored in Redis as the only copy.
 - Migrations are version controlled with Alembic. No manual schema changes in production.
 - Soft delete or archive is used where deletion must be auditable, for example organizations, stores, products, and approvals. Hard delete is used only for data that must be deleted under a data deletion request, and that deletion is audit logged.
@@ -448,7 +448,7 @@ No index is added without a query that needs it. Index changes are made through 
 ## 6. Data rules
 
 - Tenant isolation: every business query includes `organization_id`. See ARCHITECTURE.md section 7.
-- Money: stored in minor units with a currency code, or as a decimal with a currency code, decided in v0.2. One representation only.
+- Money: stored in integer minor units with a currency code, settled in v0.2. One representation only.
 - Dates: stored in UTC. The frontend converts to the seller's timezone for display.
 - Enums: stored as text with a check constraint, or as a Postgres enum. New values are added through a migration.
 - JSON columns: used for structured data that does not need its own table, such as `attributes_json`, `inputs_json`, and `evidence_json`. JSON is not used to hide a missing table.
@@ -458,4 +458,4 @@ No index is added without a query that needs it. Index changes are made through 
 
 ## 7. What is not in v0.1
 
-No table, migration, index, or seed data exists in v0.1. This document is the design. The first migrations are built in v0.2, starting with users, organizations, memberships, and stores, and are tested against a fresh PostgreSQL database.
+The first migration is built in v0.2 and v0.3, starting with users, organizations, memberships, stores, plans, and audit logs. It was tested against a fresh SQLite database in the test suite and against a live PostgreSQL 16 database, including upgrade and downgrade. Row level security is enabled on the tenant scoped tables in PostgreSQL as defence in depth; the application level organization filter is the primary control.

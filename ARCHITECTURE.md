@@ -1,7 +1,7 @@
 # SellerPilot AI Architecture
 
-Version: 0.1
-Status: Approved design for implementation. No code exists yet in v0.1.
+Version: 0.3
+Status: Approved design for implementation. v0.2 and v0.3 code implements this design. Where code and this document disagree, stop and fix the disagreement before continuing. Do not silently change the design in code.
 
 This document is the implementation plan for the whole platform. Later versions build the code described here. If code and this document disagree, stop and fix the disagreement before continuing. Do not silently change the design in code.
 
@@ -524,7 +524,7 @@ Full detail is in `DATABASE.md`. Summary here:
 Full detail is in `API.md`. Summary:
 
 - Base path `/api/v1`. Version in the path. Breaking changes get a new version.
-- JSON only. Dates in UTC, ISO 8601. Money in minor units with a currency code, or as a decimal string with a currency code, decided in v0.2 and recorded in API.md.
+- JSON only. Dates in UTC, ISO 8601. Money in integer minor units with a currency code, settled in v0.2 and recorded in API.md and in docs/decisions/0002-money-minor-units.md. No decimal money representation is used.
 - Auth: Bearer JWT access token, short lived, plus a refresh token. API keys for server to server access are planned in v0.3.
 - Pagination: cursor or offset with a limit, consistent across list endpoints.
 - Errors: structured body with `code`, `message`, and `details`. Stable codes, for example `unauthorized`, `forbidden`, `not_found`, `validation_error`, `rate_limited`, `conflict`.
@@ -591,7 +591,7 @@ If any check fails, the action is denied and the denial is logged.
 
 ## 13. Background job architecture
 
-- Queue system: Celery or Dramatiq, backed by Redis. The choice will be settled in v0.2. The design works with either, because jobs are plain functions with typed inputs, idempotency keys, and bounded retries.
+- Queue system: Celery, backed by Redis. The choice was settled in v0.2, see docs/decisions/0001-celery-vs-dramatiq.md. Jobs are plain functions with typed inputs, idempotency keys, and bounded retries, so the choice can be revisited without rewriting the jobs.
 - Queues: `default` for general work, `sync` for marketplace synchronisation, `agents` for agent runs, `notifications` for email and in app notifications, `reports` for daily and weekly reports.
 - Every job has an idempotency key, a maximum retry count, a backoff policy, and a timeout. Jobs are safe to retry: they check stored state before acting, so a retry does not duplicate an action.
 - Dead letter queue: jobs that exhaust retries are moved to the dead letter queue with the error, inputs, and retry history. They are inspected by an operator, not silently dropped.
@@ -745,11 +745,16 @@ Decisions made in v0.1:
 - Permission levels Observe, Recommend, Draft, Approve, Execute, with approval required by default for publishing, sending, refunding, cancelling, and purchasing.
 - Official APIs and CSV imports only. No scraping or login automation.
 
+Decisions settled in v0.2:
+
+- Celery over Dramatiq, see docs/decisions/0001-celery-vs-dramatiq.md.
+- Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
+- Plan prices are not set in Phase 1. Plans are configurable limits only, with no prices and no Stripe price ids until v1.2.
+
 Open questions to settle in later versions:
 
-- v0.2: Celery or Dramatiq, and the exact money representation in the API.
-- v0.2: frontend and backend repository layout details, and the shared types package.
-- v0.3: PostgreSQL row level security rules, and API key design for server to server access.
+- v0.3 follow up: API key design for server to server access. Row level security is implemented in the v0.2 migration as defence in depth, with the application level organization filter as the primary control.
+- v0.5 and v0.6: exact marketplace endpoints and fields, verified against test accounts.
 - v0.5 and v0.6: exact marketplace endpoints and fields, verified against test accounts.
 - v0.6: AliExpress feasibility and permitted access.
 - v1.2: plan prices, Stripe product and price ids, and billing email templates.

@@ -1,7 +1,7 @@
 # SellerPilot AI API
 
-Version: 0.1
-Status: Conventions and planned endpoints only. No API exists yet in v0.1.
+Version: 0.3
+Status: Conventions plus the implemented v0.2 and v0.3 endpoints: health, auth, organizations, members, and stores. The remaining endpoints in section 3 are planned, not built.
 
 Base URL in development: `http://localhost:8000`
 Base path: `/api/v1`
@@ -14,7 +14,7 @@ Health endpoints are outside the versioned path: `/health` and `/health/ready`.
 - JSON only for request and response bodies.
 - Content type: `application/json`.
 - Dates: UTC, ISO 8601, for example `2026-12-09T06:00:00Z`.
-- Money: stored and returned in minor units with a currency code, for example `{"amount_minor": 1999, "currency_code": "USD"}`. The exact representation is settled in v0.2 and recorded here. Do not mix minor units and decimals in the same API.
+- Money: stored and returned in integer minor units with a currency code, for example `{"amount_minor": 1999, "currency_code": "USD"}`. Settled in v0.2, see docs/decisions/0002-money-minor-units.md. No decimal money representation is used anywhere in the API.
 - IDs: UUID strings.
 - Language: English field names, lower snake case for JSON fields, for example `organization_id`, `created_at`.
 
@@ -345,4 +345,4 @@ The numbers above are an example of the shape only. They are not a real product,
 
 ## 5. What is not in v0.1
 
-No endpoint in this document exists in v0.1. The first endpoints are built in v0.2, starting with health checks and auth. Each endpoint is marked built only when its backend implementation, frontend integration where required, persistence, validation, authorization, error handling, and tests exist.
+Built in v0.2 and v0.3: GET /health, GET /health/ready, all endpoints in 3.1 Auth, all endpoints in 3.2 Organizations and members, and GET /api/v1/stores, POST /api/v1/stores, GET /api/v1/stores/{store_id}, DELETE /api/v1/stores/{store_id}. Store OAuth, sync, and diagnostics are v0.4 and v0.5, not built here. Server to server API keys are not built in v0.3; that is a v0.3 follow up. Each endpoint is marked built only when its backend implementation, frontend integration where required, persistence, validation, authorization, error handling, and tests exist.

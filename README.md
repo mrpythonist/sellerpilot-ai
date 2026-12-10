@@ -2,7 +2,7 @@
 
 SellerPilot AI is an agentic ecommerce operations platform for sellers on eBay, Amazon, Shopify, dropshipping platforms, and wholesale supplier platforms. It watches connected stores, finds problems and opportunities, prepares decisions, and carries out only the actions a seller has authorised.
 
-This repository is at version 0.1. This version contains product definition and technical architecture documents only. There is no application code, no running service, and no live marketplace connection in v0.1.
+This repository is at version 0.3. Version 0.1 contained product definition and technical architecture documents only. Version 0.2 added the monorepo, FastAPI backend, Next.js frontend, PostgreSQL migrations, Redis and Celery configuration, Docker files, and CI preparation. Version 0.3 added authentication, multi-tenancy, role based access control, store ownership, and audit logging. There is still no live marketplace connection in v0.3.
 
 ## What the product does
 
@@ -35,19 +35,24 @@ The dashboard shows only metrics from real stored data. It does not show fake bu
 
 ## Repository layout
 
-Planned layout for v0.2 onward. These folders do not exist yet in v0.1.
-
 ```text
 apps/
   web/              Next.js frontend, TypeScript, Tailwind CSS, shadcn/ui
   api/              FastAPI backend, Python, Pydantic, SQLAlchemy
+    app/            Application code: routers, models, auth, security, mail
+    alembic/        Database migrations, version controlled
+    tests/          Pytest suite
 packages/
   shared/           Shared types and contracts used by web and api
 docs/
-  decisions/        Architecture decision records, added as decisions are made
+  decisions/        Architecture decision records
+scripts/
+  dev.sh            Start the development environment without Docker
+  test.sh           Run the backend tests and frontend typecheck and lint
+docker-compose.yml  Development environment with Postgres, Redis, API, worker, web
 ```
 
-In v0.1 the architecture documents live in the repository root, not in docs/. See the file list below.
+The architecture documents live in the repository root, not in docs/. See the file list below.
 
 
 Files in the repository root in v0.1:
@@ -75,7 +80,7 @@ AI: LangGraph for orchestration, LiteLLM for model routing, structured outputs, 
 
 Data: PostgreSQL with pgvector, Redis.
 
-Background processing: Celery or Dramatiq. The choice is recorded in ARCHITECTURE.md and will be settled in v0.2. The design does not depend on which of the two is chosen.
+Background processing: Celery, backed by Redis. The choice was settled in v0.2, see docs/decisions/0001-celery-vs-dramatiq.md. Money is integer minor units with a currency code, settled in v0.2, see docs/decisions/0002-money-minor-units.md.
 
 Infrastructure: Docker, Docker Compose, AWS ready deployment.
 
@@ -89,22 +94,47 @@ Start with `ARCHITECTURE.md` for the system design. Read `DATABASE.md` for the d
 
 ## Status and honesty
 
-Current version: 0.1, Product Definition and Technical Architecture.
+Current version: 0.3, Authentication and Multi-Tenancy.
 
-Status in v0.1:
+Status in v0.3:
 
-- Done: product scope, personas, seller workflows, eight agent definitions, agent interaction contracts, MVP scope, monetization strategy, marketplace API capabilities and restrictions, customer acquisition strategy, system architecture, multi-tenant architecture, database ERD, API conventions, authentication architecture, agent orchestration architecture, permission architecture, background job architecture, integration architecture, observability strategy, and the eight documentation files listed above.
-- Not done: all application code, all integrations, all agents as running code, billing, and production deployment. Those are later versions in ROADMAP.md.
+- Done: v0.1 architecture and documentation, v0.2 monorepo and infrastructure, and v0.3 registration, login, email verification, password recovery, sessions, profiles, organizations, memberships, tenant isolation, role based access control, store ownership, API authentication, security middleware, and audit logging.
+- Not done: all integrations, all agents as running code, billing, and production deployment. Those are later versions in ROADMAP.md.
 - Customers: 0. Interviews conducted: 0. Paying customers: 0. Pilot sellers: 0. No validation is claimed.
 - Live integrations: none. No eBay, Amazon SP-API, Shopify, supplier, Stripe, or LLM account is connected in this repository.
+- Docker Compose has not been run end to end on the build VM, because Docker is not installed there. Dockerfiles and docker-compose.yml exist and are documented, but their build is unverified until run on a machine with Docker.
+- The backend test suite runs against SQLite. The Alembic migration was also run against a live PostgreSQL 16 database, and the API was exercised against PostgreSQL and Redis with TestClient. See PROJECT_STATUS.md.
 
 See `PROJECT_STATUS.md` for the full list of limits and blockers.
 
 ## Getting started
 
-There is nothing to run in v0.1. Do not try to start the application from this version.
+Prerequisites: Python 3.12, Node 24, PostgreSQL 16, Redis 7. Docker is an alternative for Postgres and Redis, see docker-compose.yml.
 
-From v0.2 onward, setup will be documented here with the exact commands, required environment variables, and how to run the test suite. The v0.2 acceptance test is that the complete development environment starts reliably with documented commands.
+With Docker (not verified on the build VM):
+
+```sh
+cp .env.example .env
+docker compose up --build
+```
+
+Without Docker, local services:
+
+```sh
+cp .env.example .env
+# Edit .env with local database, Redis, and secret values.
+sh scripts/dev.sh
+```
+
+The API runs at http://localhost:8000, with docs at http://localhost:8000/docs. The web frontend runs at http://localhost:3000.
+
+Run the tests:
+
+```sh
+sh scripts/test.sh
+```
+
+The backend tests use a fresh SQLite file database. The migration is tested against SQLite in the suite and was also run against a live PostgreSQL 16 database during v0.2 and v0.3 development.
 
 ## Environment variables
 

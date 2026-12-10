@@ -1,0 +1,49 @@
+"""Application settings for SellerPilot AI.
+
+Settings come from environment variables only. No secret is hardcoded.
+Money is represented in integer minor units with a currency code throughout
+the API and the database. That decision was settled in v0.2, see
+docs/decisions/0002-money-minor-units.md.
+"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: str = "development"
+    app_name: str = "SellerPilot AI"
+    api_url: str = "http://localhost:8000"
+    app_url: str = "http://localhost:3000"
+    secret_key: str = "change-me-to-a-long-random-secret"
+    jwt_access_token_expire_minutes: int = 15
+    jwt_refresh_token_expire_days: int = 30
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+psycopg://sellerpilot:change-me@localhost:5432/sellerpilot"
+    redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = "redis://localhost:6379/0"
+    celery_result_backend: str = "redis://localhost:6379/1"
+
+    token_encryption_key: str = "change-me-to-a-32-byte-base64-key"
+
+    # Email. In development with no SMTP host configured, mail is written to
+    # a dev outbox file instead of being sent. No real email is ever sent
+    # from the dev path, and no token is written to the application logs.
+    email_provider: str = "dev"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    email_from: str = "noreply@example.com"
+    dev_outbox_path: str = ".dev-outbox.jsonl"
+    email_verification_expire_hours: int = 24
+    password_reset_expire_hours: int = 2
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+
+settings = Settings()

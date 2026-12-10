@@ -1,0 +1,84 @@
+# SellerPilot AI development environment.
+# Start with: docker compose up --build
+# This file has NOT been verified by running it on the build VM, because
+# Docker is not installed there. Run it on a machine with Docker and
+# record the result in PROJECT_STATUS.md before claiming it works.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sellerpilot
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: sellerpilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - sellerpilot_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sellerpilot -d sellerpilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://sellerpilot:change-me@db:5432/sellerpilot
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      SECRET_KEY: change-me-to-a-long-random-secret
+      EMAIL_PROVIDER: dev
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    command: celery -A app.celery_app.celery_app worker --loglevel=info -Q default,sync,agents,notifications,reports
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://sellerpilot:change-me@db:5432/sellerpilot
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      SECRET_KEY: change-me-to-a-long-random-secret
+      EMAIL_PROVIDER: dev
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  sellerpilot_db:

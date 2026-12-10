@@ -1,7 +1,7 @@
 # SellerPilot AI Security
 
-Version: 0.1
-Status: Security model for implementation. No code exists yet in v0.1. This document is not a penetration test, a security audit, or a claim that the product is secure.
+Version: 0.3
+Status: Security model, with the v0.2 and v0.3 controls implemented: Argon2id passwords, JWT access and rotating refresh tokens, hashed email and reset tokens, rate limited login, security middleware, tenant isolation, role checks, and audit logging. This document is not a penetration test, a security audit, or a claim that the product is secure.
 
 ## 1. Principles
 
@@ -131,4 +131,4 @@ Threats considered in this design:
 
 ## 15. What is not in v0.1
 
-No security control in this document is implemented in v0.1. Implementation starts in v0.2 and v0.3, with audits in v1.5. Do not treat this document as evidence that any control exists.
+The v0.2 and v0.3 controls in sections 2, 3, 4, 6, 8, and 9 are implemented and tested. Controls for later versions (OAuth token encryption for marketplace tokens, Stripe webhooks, data export and deletion) are not implemented yet. Audits are in v1.5. Do not treat this document as evidence that any later control exists.

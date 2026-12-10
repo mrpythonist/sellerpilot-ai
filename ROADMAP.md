@@ -1,7 +1,7 @@
 # SellerPilot AI Roadmap
 
-Version: 0.1.0
-Date: 2026-12-09
+Version: 0.3.0
+Date: 2026-12-10
 
 Roadmap from v0.1 to v1.5, in order. Complete versions sequentially. Do not skip phases. Do not mark a version complete without evidence.
 
@@ -9,7 +9,7 @@ Roadmap from v0.1 to v1.5, in order. Complete versions sequentially. Do not skip
 
 ### v0.1 - Product Definition and Technical Architecture
 
-Status: complete locally, 2026-12-09. Nothing pushed yet.
+Status: complete, pushed 2026-12-09, head d2d614a2.
 
 Product scope, personas, seller workflows, eight agents, agent responsibilities, interaction contracts, MVP scope, monetization strategy, marketplace API capabilities and restrictions, customer acquisition strategy. System architecture, multi-tenant architecture, database ERD, API conventions, authentication architecture, agent orchestration architecture, permission architecture, background job architecture, integration architecture, observability strategy. README, ARCHITECTURE, DATABASE, API, SECURITY, CONTRIBUTING, CHANGELOG, .env.example.
 
@@ -19,7 +19,7 @@ Acceptance: approved architecture and documented implementation plan.
 
 ### v0.2 - Repository and Infrastructure
 
-Status: not started.
+Status: complete locally, 2026-12-10. Not pushed yet. Celery chosen over Dramatiq. Money settled as integer minor units with a currency code. Docker Compose not run end to end on the build VM (no Docker there).
 
 Monorepo, Next.js frontend, FastAPI backend, Python environment, PostgreSQL, Redis, Celery or Dramatiq, Dockerfiles, Docker Compose, development environments, database migrations, structured logging, health check endpoints, CI pipeline, automated testing, linting and formatting, dependency security checks.
 
@@ -27,7 +27,7 @@ Acceptance: the complete development environment starts reliably with documented
 
 ### v0.3 - Authentication and Multi-Tenancy
 
-Status: not started.
+Status: complete locally, 2026-12-10. Not pushed yet. 32 backend tests passing. Server to server API keys not built; that is a v0.3 follow up.
 
 User registration, login, email verification, password recovery, secure session management, user profiles, organization creation, organization membership, tenant isolation, role based access control, store ownership model, API authentication, security middleware, audit logging, authentication tests, tenant isolation tests.
 
