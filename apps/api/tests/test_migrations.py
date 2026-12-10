@@ -1,7 +1,7 @@
-"""Migration test: the Alembic initial migration applies cleanly to a
-fresh SQLite database and downgrades cleanly. This does not prove a
-live Postgres migration; that is recorded as unverified in
-PROJECT_STATUS.md because no Postgres server is available on this VM.
+"""Migration test: Alembic migrations apply cleanly to a fresh SQLite
+database and downgrade cleanly. This does not prove a live Postgres
+migration; the live Postgres round trip is run separately and recorded
+in PROJECT_STATUS.md.
 """
 
 import os
@@ -33,6 +33,25 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         "stores",
         "plans",
         "audit_logs",
+        "store_credentials",
+        "integration_capabilities",
+        "sync_runs",
+        "integration_logs",
+        "webhooks_received",
+        "idempotency_keys",
+        "products",
+        "product_marketplace_mappings",
+        "listings",
+        "inventory_levels",
+        "inventory_movements",
+        "orders",
+        "order_items",
+        "suppliers",
+        "supplier_products",
+        "supplier_prices",
+        "supplier_availability",
+        "product_supplier_mappings",
+        "csv_imports",
     ):
         assert expected in tables, f"missing table {expected}"
     with engine.connect() as conn:
@@ -40,6 +59,21 @@ def test_migration_upgrade_and_downgrade(tmp_path):
         assert count == 4
         names = {row[0] for row in conn.execute(text("SELECT name FROM plans"))}
         assert names == {"starter", "growth", "professional", "enterprise"}
+        cap_count = conn.execute(text("SELECT COUNT(*) FROM integration_capabilities")).scalar_one()
+        assert cap_count == 31, f"expected 31 capability rows, got {cap_count}"
+        live_supported = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM integration_capabilities "
+                "WHERE provider IN ('shopify', 'ebay', 'amazon') AND support_status = 'supported'"
+            )
+        ).scalar_one()
+        assert live_supported == 0, "live marketplace operations must not be seeded as supported"
+    command.downgrade(alembic_cfg, "0001")
+    inspector = inspect(engine)
+    remaining = set(inspector.get_table_names())
+    assert "products" not in remaining
+    assert "store_credentials" not in remaining
+    assert "users" in remaining
     command.downgrade(alembic_cfg, "base")
     inspector = inspect(engine)
     assert "users" not in set(inspector.get_table_names())

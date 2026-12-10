@@ -144,24 +144,38 @@ These endpoints are planned for v0.2 onward. They do not exist in v0.1. The list
 
 ### 3.3 Stores
 
-- `GET /api/v1/stores` - list connected stores for the organization.
-- `POST /api/v1/stores/connect/{provider}` - start OAuth for a provider. Returns the authorization URL.
-- `GET /api/v1/stores/callback/{provider}` - OAuth callback. Handled by the backend, not called directly by the frontend.
-- `GET /api/v1/stores/{store_id}` - get a store, with sync status and last synchronisation time.
-- `POST /api/v1/stores/{store_id}/sync` - queue a sync job. Returns a sync run id.
-- `GET /api/v1/stores/{store_id}/sync-runs` - list sync runs for a store.
-- `GET /api/v1/stores/{store_id}/diagnostics` - integration diagnostics: connection health, last sync, last error, rate limit state, capability list.
-- `DELETE /api/v1/stores/{store_id}` - disconnect a store. Revokes tokens and stops sync.
+Built in v0.2 to v0.5:
+
+- `POST /api/v1/stores` - create a store record for an organization. Built in v0.2.
+- `GET /api/v1/stores` - list connected stores for the organization. Built in v0.2.
+- `POST /api/v1/stores/connect/{provider}` - start OAuth for a provider. Returns the authorization URL. Returns 409 when the OAuth app is not configured. Built in v0.4 and v0.5.
+- `GET /api/v1/stores/callback/{provider}` - OAuth callback. Handled by the backend, not called directly by the frontend. Exchanges the code, saves encrypted tokens, and redirects to the frontend `/stores` page. Built in v0.5.
+- `GET /api/v1/stores/{store_id}` - get a store, with sync status and last synchronisation time. Built in v0.2.
+- `POST /api/v1/stores/{store_id}/sync` - queue a sync job. Returns a sync run id. Accepts an `Idempotency-Key` header; replaying a key returns the stored response, and reusing a key for a different request returns 409. Built in v0.4 and v0.5.
+- `GET /api/v1/stores/{store_id}/sync-runs` - list sync runs for a store. Built in v0.5.
+- `GET /api/v1/stores/{store_id}/diagnostics` - integration diagnostics: connection health, last sync, last error, rate limit state, capability list. Built from stored records only. Built in v0.5.
+- `POST /api/v1/stores/{store_id}/disconnect` - disconnect a store. Revokes tokens where the provider supports it, deletes stored credentials, and stops sync. Built in v0.5.
+- `DELETE /api/v1/stores/{store_id}` - disconnect a store. Revokes tokens and stops sync. Built in v0.2, extended in v0.5 to also delete stored credentials.
+
+### 3.3a Integrations and webhooks
+
+Built in v0.4 to v0.6:
+
+- `GET /api/v1/integrations/capabilities` - list the integration capability registry with support status per provider and operation. Built in v0.4.
+- `POST /api/v1/webhooks/shopify` - Shopify webhook receiver. Verifies the HMAC signature, stores the raw payload, deduplicates by event id, and returns 200. Unverified webhooks return 401 and are not stored. Built in v0.5.
+- `GET /api/v1/webhooks/ebay` - eBay webhook challenge-response endpoint. Built in v0.5.
+- `POST /api/v1/webhooks/ebay` - eBay webhook receiver. Verifies the verification token, stores the raw payload, and deduplicates by event id. Built in v0.5.
+- `POST /api/v1/webhooks/amazon` - returns 404. Amazon SP-API does not support webhooks; EventBridge or SQS is the supported route. Built in v0.6.
 
 ### 3.4 Products
 
-- `GET /api/v1/products` - list products, with search and filters for category, store, supplier, and status.
-- `GET /api/v1/products/{product_id}` - get a product with variants, images, mappings, and history.
-- `POST /api/v1/products` - create a product manually.
-- `PATCH /api/v1/products/{product_id}` - update a product.
-- `GET /api/v1/products/{product_id}/research` - list research results for a product.
-- `POST /api/v1/products/{product_id}/watchlist` - add a product to the watchlist.
-- `DELETE /api/v1/products/{product_id}/watchlist` - remove a product from the watchlist.
+- `GET /api/v1/products` - list products, with search and filters for category, store, supplier, and status. Read-only sync path built in v0.5; full product features are v0.7.
+- `GET /api/v1/products/{product_id}` - get a product with variants, images, mappings, and history. Read-only sync path built in v0.5; full product features are v0.7.
+- `POST /api/v1/products` - create a product manually. Not built; v0.7.
+- `PATCH /api/v1/products/{product_id}` - update a product. Not built; v0.7.
+- `GET /api/v1/products/{product_id}/research` - list research results for a product. Not built; v0.7.
+- `POST /api/v1/products/{product_id}/watchlist` - add a product to the watchlist. Not built; v0.7.
+- `DELETE /api/v1/products/{product_id}/watchlist` - remove a product from the watchlist. Not built; v0.7.
 
 ### 3.5 Product research
 
@@ -172,8 +186,8 @@ These endpoints are planned for v0.2 onward. They do not exist in v0.1. The list
 
 ### 3.6 Listings
 
-- `GET /api/v1/listings` - list listings, with filters for store, product, and status.
-- `GET /api/v1/listings/{listing_id}` - get a listing with its quality score.
+- `GET /api/v1/listings` - list listings, with filters for store, product, and status. Read-only sync path built in v0.5; quality scores and drafts are v0.7 and later.
+- `GET /api/v1/listings/{listing_id}` - get a listing with its quality score. Not built; v0.7 and later.
 - `GET /api/v1/listings/{listing_id}/drafts` - list drafts for a listing.
 - `POST /api/v1/listings/{listing_id}/drafts` - create a draft, manually or from an agent run.
 - `GET /api/v1/listings/drafts/{draft_id}` - get a draft with before and after comparison.
@@ -198,17 +212,20 @@ These endpoints are planned for v0.2 onward. They do not exist in v0.1. The list
 
 ### 3.9 Suppliers
 
-- `GET /api/v1/suppliers` - list suppliers.
-- `POST /api/v1/suppliers` - create a supplier.
-- `GET /api/v1/suppliers/{supplier_id}` - get a supplier with catalog, price history, availability, and reliability score.
-- `PATCH /api/v1/suppliers/{supplier_id}` - update a supplier.
-- `POST /api/v1/suppliers/{supplier_id}/import` - import a CSV catalog, price, or availability file.
-- `GET /api/v1/suppliers/compare` - compare suppliers for a product.
+- `GET /api/v1/suppliers` - list suppliers. Built in v0.6.
+- `POST /api/v1/suppliers` - create a supplier. Built in v0.6.
+- `GET /api/v1/suppliers/{supplier_id}` - get a supplier with catalog, price history, availability, and reliability score. Built in v0.6; reliability score is not built yet.
+- `PATCH /api/v1/suppliers/{supplier_id}` - update a supplier. Built in v0.6.
+- `POST /api/v1/suppliers/{supplier_id}/import` - import a CSV catalog, price, or availability file. Built in v0.6. 5,000 row and 1 MB limits, per-row validation.
+- `GET /api/v1/suppliers/{supplier_id}/products` - list supplier products. Built in v0.6.
+- `GET /api/v1/suppliers/{supplier_id}/imports` - list CSV imports for a supplier. Built in v0.6.
+- `POST /api/v1/suppliers/{supplier_id}/map` - map a supplier product to a product, with a confidence value. Built in v0.6.
+- `GET /api/v1/suppliers/compare` - compare suppliers for a product, sorted by price. Built in v0.6.
 
 ### 3.10 Orders
 
-- `GET /api/v1/orders` - list orders, with filters for store, status, and date.
-- `GET /api/v1/orders/{order_id}` - get an order with items, tracking, and exceptions.
+- `GET /api/v1/orders` - list orders, with filters for store, status, and date. Read-only sync path built in v0.5; exceptions are v1.0.5.
+- `GET /api/v1/orders/{order_id}` - get an order with items, tracking, and exceptions. Not built; v1.0.5.
 - `GET /api/v1/orders/exceptions` - list open order exceptions.
 - `GET /api/v1/orders/exceptions/{exception_id}` - get an exception with its resolution options.
 - `POST /api/v1/orders/exceptions/{exception_id}/resolve` - execute an approved resolution. Requires an approval id where approval is required.

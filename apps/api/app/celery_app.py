@@ -44,5 +44,7 @@ celery_app.conf.update(
     task_routes={
         "app.tasks.send_email": {"queue": "notifications"},
         "app.tasks.healthcheck": {"queue": "default"},
+        "app.tasks.run_store_sync": {"queue": "sync"},
+        "app.tasks.process_webhook": {"queue": "default"},
     },
 )

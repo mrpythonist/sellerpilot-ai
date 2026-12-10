@@ -44,12 +44,14 @@ Status: Security model, with the v0.2 and v0.3 controls implemented: Argon2id pa
 
 ## 5. Credentials and secrets
 
-- Marketplace OAuth tokens are stored encrypted with AES-256-GCM. The encryption key comes from the environment in v0.2 and moves to a managed secret store in production.
+- Marketplace OAuth tokens are stored encrypted with AES-256-GCM, built in v0.4. The encryption key comes from `TOKEN_ENCRYPTION_KEY` in the environment and moves to a managed secret store in production. A placeholder or missing key fails loudly when encryption is used. Tokens are tenant scoped, stored in `store_credentials`, and never returned in API responses.
+- OAuth state tokens are HMAC-signed and stateless, with a 15 minute expiry, bound to provider, organization, and store. Built in v0.4.
 - Stripe keys, LLM provider keys, email provider keys, and database passwords are stored in environment variables or a managed secret store. They are never committed to the repository.
 - `.env` files are never committed. `.env.example` contains placeholder values only.
 - Secrets are never logged, never returned in API responses, and never included in error messages.
-- Token refresh failures mark the connection as needing reconnection and notify the seller. A failed refresh does not keep retrying forever.
-- On store disconnect, stored tokens are deleted and the provider revoke endpoint is called where one exists.
+- Token refresh failures mark the connection as needing reconnection. A failed refresh does not keep retrying forever. Built in v0.4 and v0.5: eBay and Amazon refresh through their token endpoints; Shopify offline tokens do not expire, so refresh raises a needs-reconnection error.
+- On store disconnect, stored tokens are deleted and the provider revoke endpoint is called where one exists. Shopify has no REST revoke endpoint, so local credential deletion is the guarantee. Built in v0.5.
+- Webhook signatures are verified before processing: Shopify HMAC and eBay challenge-response, built in v0.5. Payloads that fail verification are never stored. Amazon SP-API does not support webhooks, so its webhook endpoint returns 404. Built in v0.6.
 
 ## 6. API security
 
@@ -84,10 +86,10 @@ Status: Security model, with the v0.2 and v0.3 controls implemented: Argon2id pa
 
 ## 9. Background jobs and idempotency
 
-- Every job has an idempotency key. A retry with the same key returns the stored result instead of repeating the action.
+- Every job has an idempotency key. A retry with the same key returns the stored result instead of repeating the action. Built in v0.4: sync starts accept an `Idempotency-Key` header backed by the `idempotency_keys` table with a 24 hour expiry, and sync upserts never duplicate on re-run.
 - Jobs are safe to retry. They check stored state before acting.
-- Failed jobs that exhaust retries go to the dead letter queue with the error, inputs, and retry history. They are inspected, not silently dropped.
-- Agent runs that fail are recorded with the error and the last good state. A failed run cannot be marked complete without a successful verified run.
+- Failed jobs that exhaust retries go to the dead letter queue with the error, inputs, and retry history. They are inspected, not silently dropped. Dead letter queue handling is not built yet.
+- Agent runs that fail are recorded with the error and the last good state. A failed run cannot be marked complete without a successful verified run. Agents are not built yet.
 
 ## 10. Dependencies and supply chain
 
@@ -131,4 +133,4 @@ Threats considered in this design:
 
 ## 15. What is not in v0.1
 
-The v0.2 and v0.3 controls in sections 2, 3, 4, 6, 8, and 9 are implemented and tested. Controls for later versions (OAuth token encryption for marketplace tokens, Stripe webhooks, data export and deletion) are not implemented yet. Audits are in v1.5. Do not treat this document as evidence that any later control exists.
+The v0.2 and v0.3 controls in sections 2, 3, 4, 6, 8, and 9 are implemented and tested. The v0.4 to v0.6 controls in sections 5 and 9 (OAuth token encryption, OAuth state signing, token refresh, webhook signature verification, disconnect revocation, idempotency keys) are implemented and tested with stub providers only, not against real marketplace accounts. Controls for later versions (Stripe webhooks, data export and deletion) are not implemented yet. Audits are in v1.5. Do not treat this document as evidence that any later control exists.

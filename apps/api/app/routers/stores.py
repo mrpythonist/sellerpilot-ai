@@ -124,7 +124,13 @@ def disconnect_store(
 ):
     from datetime import datetime, timezone
 
+    from ..models import StoreCredential
+
     store = _get_store_scoped(store_id, org, db)
+    # Disconnecting a store deletes its stored OAuth tokens. The
+    # provider revoke call is best effort in the disconnect flow in
+    # v0.5; local credential deletion is the guarantee.
+    db.query(StoreCredential).filter_by(store_id=store.id).delete()
     store.deleted_at = datetime.now(timezone.utc)
     store.status = "disconnected"
     write_audit(

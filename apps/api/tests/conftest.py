@@ -23,10 +23,21 @@ os.environ["DATABASE_URL"] = "sqlite:///./test.db"
 os.environ["REDIS_URL"] = ""
 os.environ["EMAIL_PROVIDER"] = "dev"
 os.environ["SECRET_KEY"] = "test-secret-key-for-tests-only"
+os.environ["TOKEN_ENCRYPTION_KEY"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh4="
+
+# Capability seed, loaded from migration 0002 so tests see the same
+# registry the database would have after migrating.
+import importlib.util as _importlib_util
 
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Plan  # noqa: E402
+from app.models import IntegrationCapability, Plan  # noqa: E402
+
+_MIGRATION_PATH = Path(__file__).resolve().parent.parent / "alembic" / "versions" / "0002_integrations.py"
+_migration_spec = _importlib_util.spec_from_file_location("migration_0002", _MIGRATION_PATH)
+_migration_module = _importlib_util.module_from_spec(_migration_spec)
+_migration_spec.loader.exec_module(_migration_module)
+CAPABILITIES_SEED = _migration_module.CAPABILITIES
 
 TEST_DB = Path(__file__).resolve().parent.parent / "test.db"
 OUTBOX = Path(__file__).resolve().parent.parent / ".dev-outbox.jsonl"
@@ -48,6 +59,16 @@ def _setup_db():
     session = sessionmaker(bind=engine)()
     for name, limits in PLANS.items():
         session.add(Plan(name=name, description=f"{name} plan", limits_json=limits))
+    for provider, version, operation, status, notes in CAPABILITIES_SEED:
+        session.add(
+            IntegrationCapability(
+                provider=provider,
+                provider_version=version,
+                operation=operation,
+                support_status=status,
+                notes=notes,
+            )
+        )
     session.commit()
     session.close()
     yield

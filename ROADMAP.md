@@ -37,7 +37,7 @@ Acceptance: multiple sellers can use the platform without accessing each other's
 
 ### v0.4 - Integration Framework
 
-Status: not started.
+Status: complete locally 2026-12-10, 13 of 13 items, stub verified. Not pushed yet.
 
 Marketplace adapter interface, OAuth connection framework, secure credential storage, token refresh, integration health monitoring, API rate limit handling, webhook infrastructure, retry mechanism, idempotency, integration logs, connection revocation, CSV import framework, integration capability registry.
 
@@ -45,7 +45,7 @@ Acceptance: the platform can safely connect, authenticate and synchronize data t
 
 ### v0.5 - Shopify and eBay Integration
 
-Status: not started.
+Status: code complete locally 2026-12-10, 20 of 20 items built with stub verification. Live acceptance BLOCKED: no real test accounts exist.
 
 Shopify OAuth, store, product, inventory, and order synchronization, webhook subscriptions, error handling. eBay OAuth, account connection, active listing synchronization, product information retrieval, order and inventory synchronization where supported, rate limit handling, error handling. Store connection dashboard, disconnection, sync status, last synchronization timestamp, integration diagnostics.
 
@@ -53,7 +53,7 @@ Acceptance: real test accounts can connect and synchronize supported data.
 
 ### v0.6 - Amazon and Supplier Integration
 
-Status: not started.
+Status: code complete locally 2026-12-10, 18 of 18 items built with stub verification. Live acceptance BLOCKED: no real test accounts exist. No AliExpress adapter is built; see docs/decisions/0004-aliexpress-feasibility.md.
 
 Amazon SP-API authorization, seller account connection, catalog, listing, inventory, and order synchronization, financial data where authorized, rate limit management, diagnostics. Supplier adapter framework, CSV supplier imports, product catalog, price, and availability imports, supplier mapping, data normalization, AliExpress integration feasibility and permitted access review, supplier API integration where supported.
 

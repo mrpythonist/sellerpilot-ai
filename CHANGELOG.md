@@ -2,6 +2,61 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Amazon SP-API adapter: LWA authorization, catalog, listing, inventory, and order synchronization, financial data where authorized (partial by design), AWS SigV4 request signing, rate limit management, and diagnostics. Buyer PII is never requested or stored. Amazon webhooks are not supported by SP-API, so the webhook endpoint returns 404 for Amazon.
+- Supplier adapter framework and CSV imports for catalog, prices, and availability, with append-only price and availability history, per-row validation, 5,000 row and 1 MB limits, supplier mapping with confidence scores, and a compare endpoint sorted by price.
+- AliExpress feasibility and permitted access review in docs/decisions/0004-aliexpress-feasibility.md. No AliExpress adapter is built: permitted access needs a DS Center buyer account, an approved developer profile, and a Drop Shipping app, none of which exist. The registry records it `not_supported`.
+
+### Not in this version
+
+- No live Amazon or supplier connection. Live acceptance is BLOCKED: no test accounts exist.
+- No agents as running code, no billing, no production deployment.
+
+### Known limitations
+
+- Amazon financial data is partial: only the operations the seller authorized are available.
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- Shopify adapter: OAuth, product, inventory, and order synchronization, webhook subscriptions with HMAC verification, and error handling. Shopify offline tokens do not expire, so token refresh raises a needs-reconnection error.
+- eBay adapter: OAuth, account connection, active listing synchronization, product information retrieval through the Browse API, order and inventory synchronization where supported, rate limit handling, and error handling.
+- Store connection dashboard (`/stores` page) showing real stored data only: status, last synced, diagnostics, connect, sync, disconnect, and sync runs. Suppliers page (`/suppliers`) with list, create, and CSV import.
+- Store disconnection, sync status, last synchronization timestamp, and integration diagnostics endpoints.
+
+### Not in this version
+
+- No live Shopify or eBay connection. Live acceptance is BLOCKED: no test accounts exist.
+- Exact seven day sold data is not claimed, because the APIs do not provide an exact seven day sold count as a field.
+
+### Known limitations
+
+- Shopify has no REST token revoke endpoint, so disconnect relies on deleting the stored credentials.
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- Integration framework: marketplace adapter interface with normalized data types, OAuth framework with HMAC-signed stateless state tokens, AES-256-GCM credential encryption at rest, token refresh, integration health monitoring and diagnostics, per-provider token bucket rate limiting, webhook infrastructure with signature verification and dedupe, bounded retries for transient failures, idempotency keys, integration logs, connection revocation, CSV import framework, and an integration capability registry seeded with 31 rows.
+- Alembic migration 0002: 19 new tables (store credentials, capabilities, sync runs, integration logs, webhooks received, idempotency keys, products, listings, inventory, orders, suppliers, supplier products, prices, availability, mappings, CSV imports), with row level security on the tenant tables.
+- Celery tasks for store sync and webhook processing.
+
+### Not in this version
+
+- No live marketplace connection. A capability is marked `supported` only after verification against a real test account; stub tests never earn `supported`.
+- No agents as running code, no billing, no production deployment.
+
+### Known limitations
+
+- Rate limiting is in memory per process, not Redis backed.
+- Customers: 0. Interviews: 0. Paying customers: 0. Pilot sellers: 0.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

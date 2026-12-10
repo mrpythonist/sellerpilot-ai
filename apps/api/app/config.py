@@ -28,6 +28,29 @@ class Settings(BaseSettings):
 
     token_encryption_key: str = "change-me-to-a-32-byte-base64-key"
 
+    # Marketplace integrations (v0.4-v0.6). All values are placeholders
+    # until Aqib registers the OAuth apps and supplies real credentials.
+    # No real marketplace account is connected in this repository.
+    ebay_client_id: str = ""
+    ebay_client_secret: str = ""
+    ebay_redirect_uri: str = "http://localhost:8000/api/v1/stores/callback/ebay"
+    ebay_environment: str = "sandbox"
+    ebay_webhook_verification_token: str = ""
+    shopify_api_key: str = ""
+    shopify_api_secret: str = ""
+    shopify_redirect_uri: str = "http://localhost:8000/api/v1/stores/callback/shopify"
+    shopify_scopes: str = "read_products,read_inventory,read_orders,read_customers"
+    amazon_sp_api_client_id: str = ""
+    amazon_sp_api_client_secret: str = ""
+    amazon_sp_api_redirect_uri: str = "http://localhost:8000/api/v1/stores/callback/amazon"
+    amazon_marketplace_id: str = ""
+    amazon_seller_id: str = ""
+    amazon_aws_access_key_id: str = ""
+    amazon_aws_secret_access_key: str = ""
+    amazon_aws_region: str = "us-east-1"
+    aliexpress_ds_app_key: str = ""
+    aliexpress_ds_app_secret: str = ""
+
     # Email. In development with no SMTP host configured, mail is written to
     # a dev outbox file instead of being sent. No real email is ever sent
     # from the dev path, and no token is written to the application logs.

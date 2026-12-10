@@ -159,6 +159,11 @@ This section lists every table planned for the MVP, with its purpose and key col
 - `id`, `organization_id`, `store_id`, `provider`, `operation`, `status`, `request_id`, `response_code`, `duration_ms`, `error_code`, `error_message`, `created_at`.
 - Purpose: per call log for integration health and debugging. No tokens or full customer data in logs.
 
+`idempotency_keys`
+
+- `id`, `organization_id`, `key`, `request_hash`, `response_json`, `expires_at`, `created_at`.
+- Purpose: 24 hour idempotency for sync starts and other write operations. A replayed key returns the stored response; a key reused for a different request returns a conflict. Built in v0.4, migration 0002.
+
 `webhooks_received`
 
 - `id`, `organization_id`, `store_id`, `provider`, `event_id` unique per provider, `event_type`, `payload_raw`, `signature_verified`, `processed_at`, `created_at`.
@@ -459,3 +464,5 @@ No index is added without a query that needs it. Index changes are made through 
 ## 7. What is not in v0.1
 
 The first migration is built in v0.2 and v0.3, starting with users, organizations, memberships, stores, plans, and audit logs. It was tested against a fresh SQLite database in the test suite and against a live PostgreSQL 16 database, including upgrade and downgrade. Row level security is enabled on the tenant scoped tables in PostgreSQL as defence in depth; the application level organization filter is the primary control.
+
+Migration 0002, built in v0.4, adds the integration tables: store_credentials, integration_capabilities, sync_runs, integration_logs, webhooks_received, idempotency_keys, products, product_marketplace_mappings, listings, inventory_levels, inventory_movements, orders, order_items, suppliers, supplier_products, supplier_prices, supplier_availability, product_supplier_mappings, and csv_imports. It seeds integration_capabilities with 31 rows: 7 Shopify, 8 eBay, 9 Amazon, 6 supplier_csv, and 1 AliExpress. No live marketplace operation is seeded `supported`. Upgrade and downgrade were run against a live PostgreSQL 16 database in Phase 2: 29 tables and 20 row level security policies after upgrade, 10 tables after downgrade to 0001, 1 after downgrade to base.

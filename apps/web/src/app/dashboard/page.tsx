@@ -52,6 +52,14 @@ export default function DashboardPage() {
         Marketplace connections, agents, and profit analytics are later versions.
       </p>
       {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
+      <p className="mt-4 text-sm">
+        <a className="mr-4 text-brand-600 underline" href="/stores">
+          Manage connected stores
+        </a>
+        <a className="text-brand-600 underline" href="/suppliers">
+          Manage suppliers
+        </a>
+      </p>
       <section className="mt-6">
         <h2 className="text-lg font-semibold">Organizations ({organizations.length})</h2>
         <ul className="mt-2 list-disc pl-5">
