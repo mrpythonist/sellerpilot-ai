@@ -1,7 +1,6 @@
 """Migration test: Alembic migrations apply cleanly to a fresh SQLite
 database and downgrade cleanly. This does not prove a live Postgres
-migration; the live Postgres round trip is run separately and recorded
-in PROJECT_STATUS.md.
+migration; the live Postgres round trip is run separately against a live PostgreSQL database.
 """
 
 import os

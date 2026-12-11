@@ -33,7 +33,7 @@ Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id pas
 
 ## 4. Authorization
 
-- Roles: owner, admin, manager, operator, viewer. See ARCHITECTURE.md section 7.2.
+- Roles: owner, admin, manager, operator, viewer.
 - Role checks are enforced in the API. Frontend hiding is not a security control.
 - Agent permissions are separate from user roles. An agent cannot do what its permission level does not allow, even if the user who started it has a higher role.
 - Permission levels: Observe, Recommend, Draft, Approve, Execute. The most restrictive setting for agent, store, and action applies.

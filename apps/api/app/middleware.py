@@ -3,8 +3,7 @@
 The API uses Bearer tokens, not cookies, so cookie based CSRF does not
 apply to API calls. Rate limiting for login is in the auth router, using
 an in memory per email counter; it is a first control, and a Redis
-backed limiter is the production follow up recorded in
-PROJECT_STATUS.md.
+backed limiter is the production follow up.
 """
 
 import time

@@ -2,7 +2,7 @@
 # Start with: docker compose up --build
 # This file has NOT been verified by running it on the build VM, because
 # Docker is not installed there. Run it on a machine with Docker and
-# record the result in PROJECT_STATUS.md before claiming it works.
+# verify it before claiming it works.
 services:
   db:
     image: postgres:16-alpine

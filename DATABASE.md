@@ -3,7 +3,7 @@
 Version: 1.2.2
 Status: Design, with the v0.2 to v1.2.2 tables implemented. The first migration (0001) creates users, organizations, memberships, tokens, stores, plans, and audit logs. Migration 0002 adds the integration tables. Migration 0003 adds the product, profit, inventory, and supplier intelligence tables. Migration 0004 adds the agent tables. Migration 0005 adds the automation tables. Migration 0006 adds the subscription, billing, notification, and report tables. Later tables are added by later migrations.
 
-Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See ARCHITECTURE.md for the system design.
+Database: PostgreSQL, with pgvector for embeddings. Redis is used for queues and cache, not as a system of record. See README.md for the system overview.
 
 ## 1. Principles
 
@@ -110,7 +110,7 @@ This section lists every table planned for the MVP, with its purpose and key col
 `organization_memberships`
 
 - `id`, `organization_id`, `user_id`, `role`, `invited_by_user_id`, `joined_at`, `created_at`, `updated_at`.
-- Role values: `owner`, `admin`, `manager`, `operator`, `viewer`. See ARCHITECTURE.md section 7.2.
+- Role values: `owner`, `admin`, `manager`, `operator`, `viewer`. See SECURITY.md for the role model.
 - Unique on (`organization_id`, `user_id`).
 
 `password_reset_tokens`
@@ -605,7 +605,7 @@ No index is added without a query that needs it. Index changes are made through 
 
 ## 6. Data rules
 
-- Tenant isolation: every business query includes `organization_id`. See ARCHITECTURE.md section 7.
+- Tenant isolation: every business query includes `organization_id`. See SECURITY.md section 2 for tenant isolation.
 - Money: stored in integer minor units with a currency code, settled in v0.2. One representation only.
 - Dates: stored in UTC. The frontend converts to the seller's timezone for display.
 - Enums: stored as text with a check constraint, or as a Postgres enum. New values are added through a migration.

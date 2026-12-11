@@ -6,8 +6,7 @@ rejects unknown agent names before any work starts. The three
 deterministic intelligence agents are registered with kind
 "deterministic" and run the Phase 3 intelligence modules directly;
 the five workflow agents have kind "langgraph" and run a LangGraph
-state graph. Default permissions are restrictive, matching
-ARCHITECTURE.md section 4.
+state graph. Default permissions are restrictive.
 """
 
 AGENT_REGISTRY: dict[str, dict] = {

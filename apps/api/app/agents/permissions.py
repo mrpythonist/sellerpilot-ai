@@ -1,6 +1,6 @@
 """Permission and Policy Engine checks (v1.0).
 
-Check order, per ARCHITECTURE.md section 12:
+Check order:
 1. Is the emergency stop active? If yes, deny.
 2. Does the agent have the required permission level for this
    agent, store, and action? The most restrictive setting applies.
