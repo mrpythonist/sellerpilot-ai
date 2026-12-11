@@ -2192,3 +2192,175 @@ class BetaReadinessReport(Base):
     summary_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
     generated_by: Mapped[str] = mapped_column(String(30), nullable=False, default="system")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+# ---------------------------------------------------------------------------
+# Phase 8 (v1.4, v1.4.1): advanced intelligence and dropshipping
+# ---------------------------------------------------------------------------
+
+
+class Forecast(Base):
+    """One stored forecast computed with transparent statistics (v1.4).
+
+    The method is always one of moving_average, linear_trend, or
+    seasonal_naive, and inputs_json records the exact inputs the
+    method used, so any forecast can be recomputed by hand. There is
+    no machine learning here and no model is claimed: a forecast with
+    too little stored history is stored with status unavailable and
+    a reason, never with an invented number.
+    """
+
+    __tablename__ = "forecasts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('demand', 'inventory', 'trend')", name="ck_forecast_kind"),
+        CheckConstraint("status IN ('available', 'unavailable')", name="ck_forecast_status"),
+        CheckConstraint("method IN ('moving_average', 'linear_trend', 'seasonal_naive')", name="ck_forecast_method"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("products.id"), nullable=True, index=True)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    method: Mapped[str] = mapped_column(String(40), nullable=False)
+    horizon_days: Mapped[int] = mapped_column(nullable=False, default=7)
+    inputs_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    forecast_value: Mapped[float | None] = mapped_column(nullable=True)
+    lower_bound: Mapped[float | None] = mapped_column(nullable=True)
+    upper_bound: Mapped[float | None] = mapped_column(nullable=True)
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="available")
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class AdvancedAlert(Base):
+    """An alert raised by the advanced intelligence layer (v1.4, v1.4.1).
+
+    Kinds cover product opportunities, demand changes, supplier risk
+    and failure, return patterns, and competitor changes. Every alert
+    records the method and inputs behind it, so the seller can see
+    why it fired. Alerts are computed from stored data only; a
+    condition with no data behind it never raises an alert.
+    """
+
+    __tablename__ = "advanced_alerts"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('opportunity', 'demand_spike', 'demand_drop', 'supplier_risk', "
+            "'supplier_failure', 'return_pattern', 'competitor_change')",
+            name="ck_advanced_alert_kind",
+        ),
+        CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_advanced_alert_severity"),
+        CheckConstraint("status IN ('open', 'acknowledged', 'resolved')", name="ck_advanced_alert_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="warning")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    related_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    related_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    method: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    inputs_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentPlan(Base):
+    """A multi-agent plan: ordered workflow steps with dependencies (v1.4).
+
+    A plan does not run agents itself. Each step names one of the
+    Phase 5 workflows, and steps run in dependency order through
+    run_workflow, sharing one correlation id. A step never starts
+    before the steps it depends on have completed. The plan is a
+    recommendation and a schedule, never a silent auto-change: any
+    step that needs a state change still waits for human approval
+    inside its workflow.
+    """
+
+    __tablename__ = "agent_plans"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'ready', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled')",
+            name="ck_agent_plan_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    steps_json: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    output_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class OptimizationSuggestion(Base):
+    """A workflow optimization suggestion from stored executions (v1.4).
+
+    Suggestions are computed from stored workflow and agent runs
+    only: failure rates, waiting-on-approval shares, and rules that
+    never started a workflow. A suggestion is a recommendation the
+    seller can apply or dismiss; applying it never happens silently.
+    """
+
+    __tablename__ = "optimization_suggestions"
+    __table_args__ = (
+        CheckConstraint("area IN ('workflow', 'agent', 'rule', 'approval')", name="ck_optimization_area"),
+        CheckConstraint("status IN ('open', 'applied', 'dismissed')", name="ck_optimization_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    area: Mapped[str] = mapped_column(String(20), nullable=False)
+    suggestion: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SupplierSwitchRequest(Base):
+    """An approval-based supplier switch for a dropshipping product (v1.4.1).
+
+    The request is created by the dropshipping intelligence layer
+    with a persistent Decision and Approval. Nothing changes until a
+    human approves it and the permission check passes; approving
+    replaces the stored product to supplier mapping, and no adapter
+    contacts a supplier. A rejected request leaves the mapping
+    untouched.
+    """
+
+    __tablename__ = "supplier_switch_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'executed', 'failed')",
+            name="ck_supplier_switch_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("products.id"), nullable=False, index=True)
+    from_supplier_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=True)
+    to_supplier_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("suppliers.id"), nullable=False)
+    from_supplier_product_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    to_supplier_product_id: Mapped[str] = mapped_column(String(300), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    decision_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("decisions.id"), nullable=True)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("approvals.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

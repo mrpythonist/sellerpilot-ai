@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 1.3.1
+Version: 1.4.1
 Date: 2026-12-11
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 7 (v1.3 and v1.3.1) partial by design, built and verified locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 01389889 (Phase 6).
+Status: Phase 8 (v1.4 and v1.4.1) complete, 23 of 23 items, built and verified locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still d1a3b376 (Phase 7).
 
 ## What v0.1 was
 
@@ -360,6 +360,48 @@ Public Launch, 11 of 18 items, partial by design. The other 7 items need a produ
 - Production deployment runbook: `docs/deployment/` with the deployment steps, backup and restore procedures, and a production-readiness checklist listing every open item.
 - Not done: production deployment, domain configuration, SSL configuration, production database, backups (live), billing verification (live), launch announcement. No host, domain, database, backup, live Stripe key, or announcement exists.
 
+## What is done in v1.4
+
+Advanced Agent Workforce, 13 of 13 items:
+
+- Advanced product demand forecasting: transparent statistics only, no machine learning. Moving average (mean of the last 7 daily unit totals times the horizon), linear trend (least squares fit on the daily totals), and seasonal naive (same-weekday mean) forecasts from stored daily order history. Every forecast is stored with its method, inputs, 95 percent interval from the residual standard deviation, and confidence from the coefficient of variation. Fewer than 14 days with orders in the last 30 days means the forecast is stored unavailable with the reason stated, never with an invented number.
+- Advanced trend detection: rising, falling, or stable from the least squares slope and the change between the first and second half of the window; a move counts when the slope is at least 0.05 units per day and the window change is at least 10 percent in the same direction. Needs at least 14 daily points.
+- Product opportunity alerts: a scan raises demand spike alerts (rising trend, change at least 50 percent), demand drop alerts (falling, change at most minus 50 percent), and opportunity alerts (rising trend with research total at least 60, or rising with an available forecast and no research run). A re-scan reuses the open alert instead of raising a duplicate.
+- Supplier risk prediction: a deterministic rule score from the Phase 3 reliability score (below 60 adds 40, below 75 adds 20), price increases (5 each, capped at 15), stock-outs (10 each, capped at 20), shipping changes (5 each, capped at 10), and the discontinued candidate flag (25). High at 60 or above, medium at 30 or above, otherwise low. Unavailable when the reliability score is missing, which means insufficient stored history.
+- Advanced inventory forecasting: reuses the Phase 3 velocity and the stored available stock, giving days until stockout, the stockout date, and the reorder-by date. Unavailable without velocity or a stored level.
+- Customer sentiment analysis: a deterministic lexicon score from stored customer reviews and inbound messages only, documented as such in the code and the API. Score is (positive minus negative) divided by (positive plus negative), labelled positive at 0.2 or above, negative at minus 0.2 or below, neutral otherwise. Unavailable when no stored text contains a lexicon word.
+- Return pattern detection: return rate from stored inventory movements with reason `return` versus sold units in 90 days; flagged at a rate of 0.10 or above with at least 3 units returned, with an alert raised.
+- Advanced competitor intelligence: the latest two stored snapshots per competitor, with price change, position against the seller's own stored listing (competitor below, above, or equal), and change velocity over the window and the last 30 days.
+- Cross-marketplace analytics: per-store orders, revenue, and listings, and per-product units, revenue, and price spread, all from stored orders, order items, and listings.
+- Multi-agent planning: a planning layer over the Phase 5 workflows, not a new orchestration engine. Steps name a workflow with dependencies; validation is a topological sort that rejects empty steps, duplicate names, unknown workflows, self-dependencies, unknown dependencies, and cycles. Steps run in dependency order through `run_workflow` with one shared correlation id; a step waiting for approval pauses the plan with status waiting_approval, and a failed step stops it failed.
+- Agent performance evaluation: per-agent runs, completed, failed, success rate, average duration from started and finished timestamps, stub token totals, and approval outcomes, all from stored agent runs.
+- Workflow optimization: per-workflow failure rate, waiting-approval share, and average duration from stored workflow runs. Suggestions are generated idempotently and stored; generating one never changes a rule, a workflow, or a permission.
+- Advanced reporting: one endpoint combining agent performance, workflow optimization, sentiment, cross-marketplace, trends, decisions, and automation, all from stored data only, labelled `stored_data_only`.
+
+## What is done in v1.4.1
+
+Dropshipping Intelligence, 10 of 10 items:
+
+- Product-to-supplier matching: reuses the Phase 4 supplier matching tool (GTIN 1.0, SKU 0.9, title 0.7, text similarity at 0.6 or above), enriched with the Phase 3 reliability score.
+- Supplier stock monitoring: latest stored availability per mapped supplier product, with the in-stock count and stock-out count over 90 days.
+- Supplier price monitoring: latest stored price versus the previous price with the percentage change, plus the price history and change count.
+- Shipping time monitoring: latest stored shipping estimate per supplier product and the count of shipping changes in 90 days.
+- Order fulfillment monitoring: fulfillment rate, average fulfillment days, and at-risk orders unfulfilled for 3 days or more, from stored orders.
+- Supplier reliability scoring: reuses the Phase 3 reliability computation; the score is shown in supplier monitoring and in risk prediction.
+- Alternative supplier discovery: matched but unmapped supplier products per product, with price and reliability.
+- Profit impact analysis: per-supplier net contribution from the deterministic Phase 3 profit module (supplier price as product cost, selling price from the stored listing when not given), best supplier first.
+- Supplier failure alerts: raised when the reliability score is below 50, the latest stored availability is out of stock, or the latest price rise is above 20 percent; a re-check reuses the open alert.
+- Approval-based supplier switching: a request creates a persistent Decision and Approval with action type `supplier_switch`, following the Phase 5 switch path. Approving re-checks the permission engine with the supplier intelligence agent and approval granted; the supplier intelligence agent's default permission is Recommend, so a switch needs the seller to grant Execute first. Only then is the stored mapping replaced with a manual mapping at confidence 1.0 and the request marked executed, with an audit log entry. Rejecting leaves the mapping untouched. No adapter contacts a supplier.
+
+## Decisions settled in Phase 8
+
+- Forecasting is transparent statistics only, never machine learning, and no "AI predicts" claim is made. See docs/decisions/0012-advanced-intelligence-transparent-statistics.md.
+- Sentiment is a deterministic lexicon score from stored reviews and messages, documented as such. It is not NLP understanding and no live model is involved.
+- Multi-agent planning is a layer over the Phase 5 workflows, not a new orchestration engine.
+- Optimization suggestions are recommendations only; generating them never changes a rule, a workflow, or a permission.
+- Dropshipping monitoring uses stored supplier history and CSV data only. There is no live supplier API, and the Phase 2 AliExpress decision (0004) stands: no AliExpress adapter exists.
+- Supplier switching is approval based and follows the Phase 5 switch path: a persistent Decision and Approval, permission re-checked at execution time, mapping changed only after approval.
+
 ## Decisions settled in Phase 7
 
 - Phase 7 is partial by design: only the items buildable in code and docs are built and ticked; every item needing the real world stays unticked with a dated note. See docs/decisions/0011-beta-launch-partial.md.
@@ -396,6 +438,17 @@ Public Launch, 11 of 18 items, partial by design. The other 7 items need a produ
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 8
+
+- Backend test suite: 31 new tests in `tests/test_phase8.py`, all passing against SQLite. They cover the three forecast methods with exact values (flat 2 units per day: moving average 14.0 units over 7 days with bounds 14.0 and 14.0 and confidence 1.0; linear trend slope 0.0, intercept 2.0, forecast 14.0; seasonal naive weekday mean 2.0, forecast 14.0), the unavailable forecast below 14 days of history, inventory forecasting (velocity 2 per day, 10 available, 5.0 days until stockout), trend detection (rising with 200.0 percent change, flat stable at 0.0 percent), sentiment (5 positive words against 4 negative words, score 0.11, label neutral; no reviews means unavailable), return patterns (20 sold, 5 returned, rate 0.25, flagged), supplier risk (score 75, level high), competitor position (10000 to 9500, change minus 5.0 percent, competitor below), cross-marketplace (5 orders, revenue 100000, 10 units), agent performance (2 completed and 1 failed runs, success rate 0.6667, 900 stub tokens, average duration 10.0 seconds), workflow optimization (3 of 4 failed inventory reorder runs, failure rate 0.75, suggestions in workflow and rule areas), plan validation (cycle and unknown workflow rejected), plan execution (price rise step completes, reorder step pauses waiting for approval), dropshipping matching (GTIN match, 2 matches at confidence 1.0), monitoring (price 4000 versus previous 3800, plus 5.3 percent, in stock, shipping 7 days), fulfillment (2 orders, 1 fulfilled, rate 0.5, average 2.0 days, 1 at risk), alternatives (1 unmapped, supplier B, 4200), profit impact (supplier A cost 4000, net 6000; supplier B cost 4200, net 5800; A first), failure alert idempotency, switch approval replacing the mapping with supplier B, switch rejection leaving the mapping unchanged, and a second pending request rejected with 400.
+- Full clean run after the ruff format pass: backend pytest 212 passed, 0 failed, in 571.48s against SQLite (test file database per session), including the 31 Phase 8 tests. The migration test covers the same upgrade and downgrade path.
+- Alembic migration 0008: upgrade to head and downgrade to 0007 and back, run against a live PostgreSQL 16 database (`sellerpilot_test` on localhost). After upgrade: 90 tables, revision 0008, and row level security enabled with the `tenant_isolation` policy on all 5 Phase 8 tenant tables. Downgrade to 0007 left 85 tables with the Phase 8 tables gone, then upgrade back to head returned to 0008 with 90 tables. The SQLite migration test in the suite covers the same upgrade and downgrade path and the 5 new table names. Note: the Alembic CLI in this environment defaults to the psycopg2 driver, which is not installed; the round trip was run with `postgresql+psycopg://` URLs against the same database, authenticating as a local superuser role over the Unix socket.
+- Frontend typecheck passed with no errors, ESLint passed with no warnings or errors, and the production build passed with 31 routes, including the new `/forecasting` (1.75 kB) and `/dropshipping` (1.58 kB) pages.
+- Ruff: check and format both pass on the backend (app and tests), including the new advanced package, routers, migration, and Phase 8 tests.
+- Five real bugs were found by the new tests and fixed during verification: the forecast endpoints returned a stored row without the `available` field the tests and the frontend expect; naive versus aware datetime comparisons crashed the competitor and fulfillment endpoints on SQLite; the test helpers returned the wrong body shape for error responses; a supplier failure test seeded the latest availability as in stock so no failure fired; and the switch approval test did not grant the supplier intelligence agent Execute permission first, so the permission check correctly denied the switch. One real frontend bug was found by typecheck: the forecasting page passed the paginated product list object to `setProducts` instead of its `data` array.
+- PostgreSQL 16 and Redis 7 were confirmed running (PostgreSQL accepting connections, Redis PING returned PONG) before the live migration round trip. They had been reinstalled via apt earlier in this phase after a VM replacement removed them.
+- Docker is not installed on the VM, so no Docker build or Compose run was attempted.
 
 ## Verification actually run in Phase 7
 
@@ -507,7 +560,9 @@ Public Launch, 11 of 18 items, partial by design. The other 7 items need a produ
 
 ## Next version
 
-v1.4, Advanced Agent Workforce. Planned work: advanced agent capabilities, forecasting with transparent statistics, and dropshipping intelligence. See ROADMAP.md.
+v1.5, Production Scale and Enterprise. Planned work: load and stress testing, database and queue optimization, API performance, AI cost optimization, recovery and backup restoration testing, security audits, enterprise permissions, and the final production readiness review. See ROADMAP.md.
+
+Phase 8 is complete: v1.4 13 of 13, v1.4.1 10 of 10, all with evidence above. No Phase 8 item is left unticked.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
 

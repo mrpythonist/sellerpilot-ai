@@ -203,17 +203,17 @@ Acceptance: a new customer can discover, register, connect a store, subscribe an
 
 ### v1.4 - Advanced Agent Workforce
 
-Status: not started.
+Status: complete locally, 2026-12-11, 13 of 13 items. Forecasting is transparent statistics only (moving average, linear trend, seasonal naive), with method, inputs, interval and confidence stored on every forecast. Sentiment is a deterministic lexicon score from stored reviews and messages. Planning is a layer over the Phase 5 workflows, not a new orchestration engine. Performance and optimization measure stored executions only.
 
 Advanced product demand forecasting, advanced trend detection, product opportunity alerts, supplier risk prediction, advanced inventory forecasting, customer sentiment analysis, return pattern detection, advanced competitor intelligence, cross marketplace analytics, multi agent planning, agent performance evaluation, workflow optimization, advanced reporting.
 
 ### v1.4.1 - Dropshipping Intelligence
 
-Status: not started.
+Status: complete locally, 2026-12-11, 10 of 10 items. Monitoring runs on stored supplier history and CSV data only; there is no live supplier API. Switching is approval based and follows the Phase 5 switch path.
 
 Product to supplier matching, supplier stock monitoring, supplier price monitoring, shipping time monitoring, order fulfillment monitoring, supplier reliability scoring, alternative supplier discovery, profit impact analysis, supplier failure alerts, approval based supplier switching.
 
-Acceptance: dropshipping sellers can monitor product, supplier and fulfillment risks from one platform.
+Acceptance: dropshipping sellers can monitor product, supplier and fulfillment risks from one platform. Met in code against stored data; no live supplier connection exists to monitor in production.
 
 ## Phase 9: Enterprise Readiness
 

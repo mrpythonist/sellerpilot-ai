@@ -10,6 +10,7 @@ from .config import settings
 from .logging_config import configure_logging
 from .middleware import SecurityMiddleware
 from .routers import (
+    advanced,
     agents,
     analytics,
     auth,
@@ -17,6 +18,7 @@ from .routers import (
     billing,
     competitors,
     decisions,
+    dropshipping,
     health,
     integrations,
     inventory,
@@ -38,7 +40,7 @@ from .routers import (
 
 configure_logging(settings.log_level)
 
-app = FastAPI(title="SellerPilot AI", version="1.3.1", docs_url="/docs", redoc_url="/redoc")
+app = FastAPI(title="SellerPilot AI", version="1.4.1", docs_url="/docs", redoc_url="/redoc")
 
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(
@@ -73,6 +75,8 @@ app.include_router(notifications.router)
 app.include_router(reports.router)
 app.include_router(analytics.router)
 app.include_router(launch.router)
+app.include_router(advanced.router)
+app.include_router(dropshipping.router)
 
 
 def _error_body(code: str, message: str, details: dict | None = None) -> dict:
@@ -102,4 +106,4 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.get("/")
 def root():
-    return {"data": {"name": "SellerPilot AI", "version": "1.3.1"}}
+    return {"data": {"name": "SellerPilot AI", "version": "1.4.1"}}

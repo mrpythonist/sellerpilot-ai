@@ -361,6 +361,48 @@ Built in v1.1, v1.1.1, and v1.1.2. Workflows only recommend until a human approv
 - `POST /api/v1/automation/approvals/{approval_id}/reject` - reject a workflow approval with a reason.
 - `POST /api/v1/automation/listings/drafts/{draft_id}/rollback` - create a rollback draft restoring the listing's current title and description. No provider supports a rollback endpoint, so the rollback draft must be approved and published like any other change.
 
+### 3.14b Advanced intelligence
+
+Built in v1.4. Forecasting is transparent statistics only: moving average, linear trend, and seasonal naive, computed from stored daily order history. Every forecast stores its method, inputs, 95 percent interval, and confidence; with fewer than 14 days of history the forecast is unavailable with the reason stated. Sentiment is a deterministic lexicon score from stored reviews and messages, not NLP and not a live model. Alerts are persistent and idempotent: a re-scan reuses the open alert instead of raising a duplicate. Planning runs Phase 5 workflows in dependency order; a step waiting for approval pauses the plan. Optimization suggestions are recommendations only and are never applied silently.
+
+- `GET /api/v1/advanced/forecasts/demand?product_id={id}&method={moving_average|linear_trend|seasonal_naive}&horizon_days=7` - demand forecast for a product. Response includes available, method, inputs, forecast_value, lower_bound, upper_bound, confidence, and reason when unavailable.
+- `GET /api/v1/advanced/forecasts/inventory?product_id={id}&store_id={id}` - inventory forecast: velocity, days until stockout, stockout date, reorder-by date, or unavailable with reason.
+- `GET /api/v1/advanced/forecasts` - list stored forecasts, latest first.
+- `GET /api/v1/advanced/trends?product_id={id}&days=30` - trend detection: rising, falling, or stable, with slope and window change.
+- `POST /api/v1/advanced/alerts/scan` - scan products for opportunity and demand alerts. Returns only newly raised alerts.
+- `GET /api/v1/advanced/alerts` - list advanced alerts, open by default.
+- `POST /api/v1/advanced/alerts/{alert_id}/acknowledge` - acknowledge an open alert.
+- `POST /api/v1/advanced/alerts/{alert_id}/resolve` - resolve an open alert.
+- `GET /api/v1/advanced/supplier-risk?supplier_id={id}` - deterministic supplier risk score with contributing factors, or unavailable when the reliability score is missing.
+- `GET /api/v1/advanced/supplier-risk/overview` - risk for every supplier with stored history.
+- `GET /api/v1/advanced/sentiment?product_id={id}` - lexicon sentiment from stored reviews and messages; product scoped when a product id is given.
+- `GET /api/v1/advanced/returns?days=90` - return pattern detection from stored inventory movements versus sold units.
+- `GET /api/v1/advanced/competitor?product_id={id}` - competitor position from the latest two stored snapshots.
+- `GET /api/v1/advanced/cross-marketplace?days=30` - per-store and per-product orders, revenue, and price spread from stored data only.
+- `GET /api/v1/advanced/performance?days=30` - agent performance from stored runs: success rate, duration, stub token counts, approval outcomes.
+- `GET /api/v1/advanced/workflow-optimization?days=30` - workflow analysis with stored optimization suggestions.
+- `GET /api/v1/advanced/optimization-suggestions` - list optimization suggestions.
+- `POST /api/v1/advanced/optimization-suggestions/{suggestion_id}/dismiss` - dismiss a suggestion.
+- `POST /api/v1/advanced/optimization-suggestions/{suggestion_id}/apply` - record that a suggestion was acted on; applying never changes a rule or permission by itself.
+- `GET /api/v1/advanced/report?days=30` - advanced report: agent performance, workflow optimization, sentiment, cross-marketplace, trends, decisions, and automation, from stored data only.
+
+### 3.14c Dropshipping
+
+Built in v1.4.1. Monitoring runs on stored supplier history and CSV data only; there is no live supplier API. Supplier switching is approval based: the request creates a persistent Decision and Approval, the permission check runs again at execution time, and only then does the stored mapping change. The supplier intelligence agent's default permission is Recommend, so a switch needs the seller to grant Execute first, exactly as in the Phase 5 switch path.
+
+- `GET /api/v1/dropshipping/products/{product_id}/matches` - product-to-supplier matches with confidence and reliability.
+- `GET /api/v1/dropshipping/products/{product_id}/monitoring` - supplier stock, price, and shipping monitoring for mapped suppliers.
+- `GET /api/v1/dropshipping/overview` - fulfillment summary and mapped-products overview for the organization.
+- `GET /api/v1/dropshipping/fulfillment?days=30` - fulfillment rate, average fulfillment days, and at-risk orders.
+- `GET /api/v1/dropshipping/products/{product_id}/alternatives` - matched but unmapped supplier products.
+- `GET /api/v1/dropshipping/products/{product_id}/profit-impact?selling_price_minor={n}` - per-supplier net contribution from the deterministic profit module, best supplier first.
+- `POST /api/v1/dropshipping/supplier-failure-check` - check mapped suppliers for failure signals; reuses the open alert instead of raising a duplicate.
+- `GET /api/v1/dropshipping/switch-requests` - list supplier switch requests.
+- `POST /api/v1/dropshipping/switch-requests` - create a switch request. Body: product_id, to_supplier_id, to_supplier_product_id, reason. A second pending request for the same product is rejected.
+- `GET /api/v1/dropshipping/switch-requests/{request_id}` - get a switch request.
+- `POST /api/v1/dropshipping/switch-requests/{request_id}/approve` - approve the switch and execute the stored mapping change.
+- `POST /api/v1/dropshipping/switch-requests/{request_id}/reject` - reject the switch; the mapping is unchanged.
+
 ### 3.15 Notifications
 
 - `GET /api/v1/notifications` - list notifications for the organization, with delivery tracking per channel. Query `unread_only=true` for unread only. Response includes `unread_count`.

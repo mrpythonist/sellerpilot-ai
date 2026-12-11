@@ -520,3 +520,63 @@ def check_alert_rules(self, organization_id: str):
     except Exception as exc:
         logger.error("alert rule check failed")
         raise self.retry(exc=exc)
+
+
+# ---------------------------------------------------------------------------
+# Phase 8 (v1.4, v1.4.1): scheduled advanced monitoring
+# ---------------------------------------------------------------------------
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def run_advanced_monitoring(self, organization_id: str):
+    """Scan stored data for opportunity, demand, and return alerts (v1.4).
+
+    Forecasts are computed on demand through the API, not here: a
+    scheduled task has no product to forecast for. Beat wiring for
+    the schedule is a deployment concern, as in Phases 4 and 5.
+    """
+    import uuid
+
+    from .advanced.alerts import scan_opportunities, scan_return_patterns
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("advanced monitoring has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        raised = scan_opportunities(db, org)
+        raised.extend(scan_return_patterns(db, org))
+        db.commit()
+        return {"status": "ok", "raised": len(raised)}
+    except Exception as exc:
+        logger.error("advanced monitoring failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=60, queue="agents")
+def run_dropshipping_monitoring(self, organization_id: str):
+    """Check mapped suppliers for failure signals (v1.4.1).
+
+    Failure alerts come from stored supplier history only. No live
+    supplier API is called. Beat wiring for the schedule is a
+    deployment concern, as in Phases 4 and 5.
+    """
+    import uuid
+
+    from .advanced.dropshipping import check_supplier_failures
+    from .models import Organization
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, uuid.UUID(organization_id))
+        if org is None:
+            logger.error("dropshipping monitoring has no organization", extra={"organization_id": organization_id})
+            return {"status": "missing"}
+        raised = check_supplier_failures(db, org)
+        db.commit()
+        return {"status": "ok", "raised": len(raised)}
+    except Exception as exc:
+        logger.error("dropshipping monitoring failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)

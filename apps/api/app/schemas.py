@@ -517,6 +517,19 @@ class WorkflowRunIn(BaseModel):
     inputs: dict = Field(default_factory=dict)
 
 
+class AgentPlanIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    steps: list = Field(min_length=1)
+
+
+class SupplierSwitchRequestIn(BaseModel):
+    product_id: uuid.UUID
+    to_supplier_id: uuid.UUID
+    to_supplier_product_id: str = Field(min_length=1, max_length=300)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 class PurchaseOrderCreateIn(BaseModel):
     product_id: uuid.UUID
     store_id: uuid.UUID

@@ -758,6 +758,66 @@ export type AnalyticsOverview = {
   financial_impact: AnalyticsSection;
 };
 
+export type Forecast = {
+  id: string;
+  product_id: string | null;
+  supplier_id: string | null;
+  kind: string;
+  method: string;
+  horizon_days: number;
+  inputs: Record<string, unknown>;
+  forecast_value: number | null;
+  lower_bound: number | null;
+  upper_bound: number | null;
+  confidence: number | null;
+  status: string;
+  reason: string | null;
+  created_at: string;
+};
+
+export type AdvancedAlert = {
+  id: string;
+  kind: string;
+  severity: string;
+  status: string;
+  title: string;
+  detail: string;
+  related_type: string | null;
+  related_id: string | null;
+  method: string | null;
+  inputs: Record<string, unknown>;
+  created_at: string;
+  resolved_at: string | null;
+};
+
+export type AgentPlan = {
+  id: string;
+  name: string;
+  description: string | null;
+  steps: { name: string; workflow: string; depends_on?: string[]; inputs?: Record<string, unknown> }[];
+  output: Record<string, unknown>;
+  status: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SupplierSwitchRequest = {
+  id: string;
+  product_id: string;
+  from_supplier_id: string | null;
+  to_supplier_id: string;
+  from_supplier_product_id: string | null;
+  to_supplier_product_id: string;
+  reason: string;
+  decision_id: string | null;
+  approval_id: string | null;
+  status: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export function formatMinor(minor: number | null | undefined, currencyCode = "USD"): string {
   if (minor === null || minor === undefined) return "Unavailable";
   return `${(minor / 100).toFixed(2)} ${currencyCode}`;
@@ -1324,5 +1384,133 @@ export const api = {
   getBetaReadinessLatest: (organizationId: string) =>
     request<{ id: string; summary: BetaReadinessSummary; created_at: string } | null>(
       `/api/v1/launch/organizations/${organizationId}/beta-readiness/latest`,
+    ),
+  getDemandForecast: (organizationId: string, productId: string, method = "moving_average", horizonDays = 7) =>
+    request<Forecast>(
+      `/api/v1/advanced/forecasts/demand?organization_id=${organizationId}&product_id=${productId}&method=${method}&horizon_days=${horizonDays}`,
+    ),
+  getInventoryForecast: (organizationId: string, productId: string) =>
+    request<Forecast>(
+      `/api/v1/advanced/forecasts/inventory?organization_id=${organizationId}&product_id=${productId}`,
+    ),
+  listForecasts: (organizationId: string, productId?: string) =>
+    request<Forecast[]>(
+      `/api/v1/advanced/forecasts?organization_id=${organizationId}${productId ? `&product_id=${productId}` : ""}`,
+    ),
+  getTrend: (organizationId: string, productId: string, days = 30) =>
+    request<Record<string, unknown>>(
+      `/api/v1/advanced/trends?organization_id=${organizationId}&product_id=${productId}&days=${days}`,
+    ),
+  scanAdvancedAlerts: (organizationId: string, days = 30) =>
+    request<{ raised: { kind: string; alert_id: string; product_id: string }[]; count: number }>(
+      `/api/v1/advanced/alerts/scan?organization_id=${organizationId}&days=${days}`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  listAdvancedAlerts: (organizationId: string, status?: string) =>
+    request<AdvancedAlert[]>(
+      `/api/v1/advanced/alerts?organization_id=${organizationId}${status ? `&status=${status}` : ""}`,
+    ),
+  resolveAdvancedAlert: (organizationId: string, alertId: string) =>
+    request<AdvancedAlert>(`/api/v1/advanced/alerts/${alertId}/resolve?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  getSupplierRisk: (organizationId: string, supplierId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/advanced/supplier-risk?organization_id=${organizationId}&supplier_id=${supplierId}`,
+    ),
+  getSentiment: (organizationId: string, productId?: string, days = 90) =>
+    request<Record<string, unknown>>(
+      `/api/v1/advanced/sentiment?organization_id=${organizationId}&days=${days}${productId ? `&product_id=${productId}` : ""}`,
+    ),
+  getReturnPatterns: (organizationId: string, days = 90) =>
+    request<Record<string, unknown>>(`/api/v1/advanced/returns?organization_id=${organizationId}&days=${days}`),
+  getCrossMarketplace: (organizationId: string, days = 30) =>
+    request<Record<string, unknown>>(
+      `/api/v1/advanced/cross-marketplace?organization_id=${organizationId}&days=${days}`,
+    ),
+  getAgentPerformance: (organizationId: string, days = 30) =>
+    request<Record<string, unknown>>(`/api/v1/advanced/performance?organization_id=${organizationId}&days=${days}`),
+  getWorkflowOptimization: (organizationId: string, days = 30) =>
+    request<Record<string, unknown>>(
+      `/api/v1/advanced/workflow-optimization?organization_id=${organizationId}&days=${days}`,
+    ),
+  listOptimizationSuggestions: (organizationId: string, status?: string) =>
+    request<{ id: string; area: string; suggestion: string; evidence: Record<string, unknown>; status: string }[]>(
+      `/api/v1/advanced/optimization-suggestions?organization_id=${organizationId}${status ? `&status=${status}` : ""}`,
+    ),
+  dismissOptimizationSuggestion: (organizationId: string, suggestionId: string) =>
+    request<{ id: string; status: string }>(
+      `/api/v1/advanced/optimization-suggestions/${suggestionId}/dismiss?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  getAdvancedReport: (organizationId: string, days = 30) =>
+    request<Record<string, unknown>>(`/api/v1/advanced/report?organization_id=${organizationId}&days=${days}`),
+  listAgentPlans: (organizationId: string) =>
+    request<AgentPlan[]>(`/api/v1/advanced/plans?organization_id=${organizationId}`),
+  createAgentPlan: (organizationId: string, name: string, steps: unknown[], description?: string) =>
+    request<AgentPlan>(`/api/v1/advanced/plans?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({ name, steps, description: description ?? null }),
+    }),
+  executeAgentPlan: (organizationId: string, planId: string) =>
+    request<Record<string, unknown>>(`/api/v1/advanced/plans/${planId}/execute?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  getDropshippingOverview: (organizationId: string) =>
+    request<Record<string, unknown>[]>(`/api/v1/dropshipping/overview?organization_id=${organizationId}`),
+  getDropshippingMatches: (organizationId: string, productId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/products/${productId}/matches?organization_id=${organizationId}`,
+    ),
+  getDropshippingMonitoring: (organizationId: string, productId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/products/${productId}/monitoring?organization_id=${organizationId}`,
+    ),
+  getDropshippingFulfillment: (organizationId: string, days = 30) =>
+    request<Record<string, unknown>>(`/api/v1/dropshipping/fulfillment?organization_id=${organizationId}&days=${days}`),
+  getDropshippingAlternatives: (organizationId: string, productId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/products/${productId}/alternatives?organization_id=${organizationId}`,
+    ),
+  getDropshippingProfitImpact: (organizationId: string, productId: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/products/${productId}/profit-impact?organization_id=${organizationId}`,
+    ),
+  runSupplierFailureCheck: (organizationId: string) =>
+    request<{ raised: { alert_id: string; supplier_id: string; reused: boolean }[]; count: number }>(
+      `/api/v1/dropshipping/supplier-failure-check?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  listSupplierSwitchRequests: (organizationId: string, status?: string) =>
+    request<SupplierSwitchRequest[]>(
+      `/api/v1/dropshipping/switch-requests?organization_id=${organizationId}${status ? `&status=${status}` : ""}`,
+    ),
+  createSupplierSwitchRequest: (
+    organizationId: string,
+    productId: string,
+    toSupplierId: string,
+    toSupplierProductId: string,
+    reason: string,
+  ) =>
+    request<SupplierSwitchRequest>(`/api/v1/dropshipping/switch-requests?organization_id=${organizationId}`, {
+      method: "POST",
+      body: JSON.stringify({
+        product_id: productId,
+        to_supplier_id: toSupplierId,
+        to_supplier_product_id: toSupplierProductId,
+        reason,
+      }),
+    }),
+  approveSupplierSwitch: (organizationId: string, requestId: string, reason?: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/switch-requests/${requestId}/approve?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({ reason: reason ?? null }) },
+    ),
+  rejectSupplierSwitch: (organizationId: string, requestId: string, reason?: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/dropshipping/switch-requests/${requestId}/reject?organization_id=${organizationId}`,
+      { method: "POST", body: JSON.stringify({ reason: reason ?? null }) },
     ),
 };

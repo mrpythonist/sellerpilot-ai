@@ -553,6 +553,16 @@ Built in v1.0 by migration 0004, which created the `permissions` and `emergency_
 - Migration 0007 also widens the `notifications` check constraint `ck_notification_type` to allow `alert_rule`, using the same batch pattern as migration 0003, so alert rules can notify through the notification engine.
 - Purpose: beta and launch tooling. No rows are seeded.
 
+### 3.12 Advanced intelligence and dropshipping (v1.4, v1.4.1)
+
+- `forecasts`: `id`, `organization_id`, `product_id`, `kind`, `method`, `horizon_days`, `inputs_json`, `forecast_value`, `lower_bound`, `upper_bound`, `confidence`, `status`, `reason`, `created_at`. Kind values: demand, inventory, trend. Method values: moving_average, linear_trend, seasonal_naive. Status values: available, unavailable. A forecast is only available when enough stored history exists; the method, inputs, interval, and confidence are stored with it so any forecast can be recomputed by hand.
+- `advanced_alerts`: `id`, `organization_id`, `kind`, `severity`, `title`, `detail`, `related_type`, `related_id`, `method`, `inputs_json`, `status`, `created_at`, `updated_at`. Kind values: opportunity, demand_spike, demand_drop, supplier_risk, supplier_failure, return_pattern, competitor_change. Severity values: info, warning, critical. Status values: open, acknowledged, resolved.
+- `agent_plans`: `id`, `organization_id`, `name`, `description`, `steps_json`, `output_json`, `status`, `created_at`, `updated_at`. Status values: draft, ready, running, waiting_approval, completed, failed, cancelled. Steps reference Phase 5 workflow names with dependencies; validation is a topological sort.
+- `optimization_suggestions`: `id`, `organization_id`, `area`, `suggestion`, `evidence_json`, `status`, `created_at`, `updated_at`. Area values: workflow, agent, rule, approval. Status values: open, applied, dismissed. A suggestion is a recommendation only; generating it never changes a rule, a workflow, or a permission.
+- `supplier_switch_requests`: `id`, `organization_id`, `product_id`, `from_supplier_id`, `from_supplier_product_id`, `to_supplier_id`, `to_supplier_product_id`, `reason`, `decision_id`, `approval_id`, `status`, `created_at`, `updated_at`. Status values: pending, approved, rejected, executed, failed. The stored mapping changes only after the approval is granted and the permission check passes at execution time.
+- Migration 0008 creates the 5 tables with row level security on all five in PostgreSQL, and indexes `ix_forecasts_org_product` and `ix_advanced_alerts_org_status`.
+- Purpose: advanced intelligence and dropshipping monitoring. No rows are seeded.
+
 ## 4. Indexes
 
 Indexes are defined in migrations. Planned indexes include:
@@ -570,6 +580,8 @@ Indexes are defined in migrations. Planned indexes include:
 - `audit_logs (organization_id, created_at)`.
 - `usage_records (organization_id, metric, period_start)`.
 - `supplier_prices (supplier_id, supplier_product_id, recorded_at)`.
+- `forecasts (organization_id, product_id)`.
+- `advanced_alerts (organization_id, status)`.
 - `product_research_results (organization_id, rank_score)`.
 
 No index is added without a query that needs it. Index changes are made through migrations.

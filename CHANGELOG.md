@@ -2,6 +2,22 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.4.1] - 2026-12-11
+
+### Added
+
+- v1.4 Advanced Agent Workforce (13 of 13 items): transparent statistics forecasting only, no machine learning. Moving average, linear trend, and seasonal naive forecasts from stored daily order history, each stored with its method, inputs, 95 percent interval, and confidence; unavailable below 14 days of history with the reason stated. Trend detection (rising, falling, stable) from slope and window change. Product opportunity alerts for demand spikes, demand drops, and opportunities, raised idempotently. Supplier risk prediction as a deterministic rule score from Phase 3 reliability plus recorded price increases, stock-outs, shipping changes, and the discontinued flag. Inventory forecasting reusing Phase 3 velocity with days until stockout, stockout date, and reorder-by date. Customer sentiment as a deterministic lexicon score from stored reviews and messages, documented as such; unavailable with no scored text. Return pattern detection from stored inventory movements versus sold units, with alerts. Advanced competitor intelligence from the latest two stored snapshots. Cross-marketplace analytics per store and per product from stored orders, items, and listings. Multi-agent planning as a layer over Phase 5 workflows: steps run in dependency order with topological validation, and a step waiting for approval pauses the plan. Agent performance evaluation from stored agent runs (success rate, duration, stub token counts, approval outcomes). Workflow optimization from stored workflow runs, generating recommendations that are never applied silently. Advanced reporting combining agent performance, workflow optimization, sentiment, cross-marketplace, trends, decisions, and automation from stored data only.
+- v1.4.1 Dropshipping Intelligence (10 of 10 items): product-to-supplier matching reusing the Phase 4 matching tool, enriched with Phase 3 reliability. Supplier stock, price, and shipping monitoring from stored supplier history and CSV data, with price change percentages and shipping change counts. Order fulfillment monitoring from stored orders (fulfillment rate, average fulfillment days, at-risk orders unfulfilled for 3 days or more). Supplier reliability scoring reusing Phase 3. Alternative supplier discovery from matched but unmapped supplier products. Profit impact analysis per supplier from the deterministic Phase 3 profit module, best supplier first. Supplier failure alerts (reliability below 50, latest availability out of stock, or price rise above 20 percent), raised idempotently. Approval-based supplier switching: a request creates a persistent Decision and Approval, the permission check runs again at execution time, and only then does the stored mapping change; it follows the Phase 5 switch path and needs the seller to grant the supplier intelligence agent Execute permission first. Alembic migration 0008: 5 new tables (forecasts, advanced_alerts, agent_plans, optimization_suggestions, supplier_switch_requests), with row level security on all five in PostgreSQL.
+- Frontend `/forecasting` page (demand and inventory forecasts with method, inputs, and interval, plus alert scanning and open alerts) and `/dropshipping` page (supplier failure check, fulfillment summary, mapped-products overview, switch requests), with dashboard links, all showing real stored data only.
+- Decision record: docs/decisions/0012-advanced-intelligence-transparent-statistics.md.
+
+### Known limitations
+
+- Forecasting is statistics only. It does not model promotions, market shocks, or seasonality beyond the weekday mean, and the confidence interval says so when the series is volatile. No machine learning model exists and no "AI predicts" claim is made anywhere.
+- Sentiment is a fixed lexicon score, not NLP understanding and not a live model.
+- All monitoring runs on stored, synced, or imported data only. There is no live supplier or dropshipping provider API; the Phase 2 AliExpress decision stands. A supplier with no stored history has no reliability score and no risk prediction.
+- In-memory LangGraph checkpointer and in-memory rate limiting remain as in earlier phases. Docker builds and Compose remain unverified. No live LLM call has been made; agents run with the stub provider.
+
 ## [1.3.1] - 2026-12-11
 
 ### Added
