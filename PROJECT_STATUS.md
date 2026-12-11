@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 1.2.2
+Version: 1.3.1
 Date: 2026-12-11
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 6 (v1.2, v1.2.1, and v1.2.2) complete locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 95dd72bb (Phase 5).
+Status: Phase 7 (v1.3 and v1.3.1) partial by design, built and verified locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still 01389889 (Phase 6).
 
 ## What v0.1 was
 
@@ -336,6 +336,35 @@ Analytics Dashboard, 10 of 10 items:
 - Financial impact reporting: sum of stored decision `estimated_financial_impact_minor` where calculable, broken down by trigger, with the count of decisions whose impact was not calculable. No invented totals.
 - Frontend `/analytics` page: period selector, total financial impact, and all ten sections with their unavailable reasons.
 
+## What is done in v1.3
+
+Closed Beta, 1 of 13 items, partial by design. The other 12 items need real sellers, real stores, and real usage, so they stay unticked with a dated note in the checklist.
+
+- Support documentation: `docs/support/` with six guides (getting started, connecting a store, agent permissions, approvals, billing, getting help) and an in-app `/help` page with the same content, all written against what the code actually does.
+- Not done: recruit initial beta sellers, onboard real stores, connect real marketplace accounts, verify real synchronization, validate agent decisions, validate approval workflows, monitor AI execution costs, measure task success rates, collect customer feedback, identify operational failures, fix critical issues, validate subscription willingness. No real seller, real store, or live marketplace account exists. The beta-readiness report measures stub runs only and does not validate the product for real sellers.
+
+## What is done in v1.3.1
+
+Public Launch, 11 of 18 items, partial by design. The other 7 items need a production host, a domain, live billing, and a lawyer, so they stay unticked with a dated note in the checklist.
+
+- Landing page: the home page at `/` describes the product honestly: eight agents, the OBSERVE to REPORT cycle, deterministic profit, human approval, and the status "in development, preparing for a closed beta". No customers, no revenue, and no fake metrics are claimed.
+- Pricing page: `/pricing` from a public plans endpoint that returns the four plans by their configurable limits only, with prices null and marked not set.
+- Demo environment: `/demo` with static sample data (two sample stores, four sample agents, three sample decisions) behind a visible banner that says every figure is invented sample data, with an exit link back to `/`. Demo data never enters an organization's tables.
+- Onboarding workflow: five steps (account, organization, store, plan, first_agent_run) with a backend progress record and the `/onboarding` page. A step completes only when the stored record behind it exists; the store step records that real marketplace connection is unavailable and the store is a stub or test connection.
+- Customer support workflow: support requests with categories, priorities, statuses, and replies, stored in the database, with the `/support` page. Refund, dispute, and legal categories are escalated at once with high priority and are never auto-answered. There is no support team yet, and the page says requests wait for an owner or admin of the organization.
+- Monitoring: a metrics endpoint from stored rows only, structured health checks, and an error tracking hook whose provider is configurable and empty by default, so errors are recorded in the structured log only. No live monitoring provider is connected.
+- Error alerting: alert rules evaluated against stored data (failed agent runs, failed syncs, pending approvals, error log events, token usage), notified through the Phase 6 notification engine, plus a Celery `check_alert_rules` task. No live alerting provider is connected.
+- Terms of service, privacy policy, and data processing disclosures: DRAFT documents in `docs/legal/` and on `/terms`, `/privacy`, `/data-processing`, each headed DRAFT and requiring lawyer review before use.
+- Product documentation: `docs/product/` covering the 18 dashboard modules, the eight agents, the OBSERVE to REPORT cycle, and the permission model.
+- Beta-readiness report: an endpoint that computes agent run outcomes, decision confidence, approval outcomes, stub token totals, and operational failures from stored data, with rates null when no data exists and a verdict of `not_ready_for_beta` while the open gaps remain. It is a measurement tool, not a launch approval.
+- Production deployment runbook: `docs/deployment/` with the deployment steps, backup and restore procedures, and a production-readiness checklist listing every open item.
+- Not done: production deployment, domain configuration, SSL configuration, production database, backups (live), billing verification (live), launch announcement. No host, domain, database, backup, live Stripe key, or announcement exists.
+
+## Decisions settled in Phase 7
+
+- Phase 7 is partial by design: only the items buildable in code and docs are built and ticked; every item needing the real world stays unticked with a dated note. See docs/decisions/0011-beta-launch-partial.md.
+- The notification type check constraint was widened in migration 0007 to allow `alert_rule`, because alert rules notify through the notification engine and the v1.2.1 constraint did not allow that type. The widening follows the migration 0003 batch pattern.
+
 ## Decisions settled in Phase 6
 
 - Stripe test-mode billing: test mode only with live keys refused, stub provider when no key is configured, no prices and no Stripe price ids until Aqib supplies them, invoices of zero until a price exists, upgrades at once with downgrades scheduled, real enforcement with 403 at the limit, order sync never drops data. See docs/decisions/0010-stripe-test-mode-billing.md.
@@ -367,6 +396,17 @@ Analytics Dashboard, 10 of 10 items:
 - Money in integer minor units with a currency code, see docs/decisions/0002-money-minor-units.md.
 - Plan prices are not set in Phase 1. Plans are configurable limits only, seeded in the migration as starter, growth, professional, and enterprise, with no prices and no Stripe price ids until v1.2.
 - Row level security is enabled in the migration on organizations, organization_memberships, stores, and audit_logs in PostgreSQL, as defence in depth. The application level organization filter is the primary control. The app sets the session variable to system for system operations and to the organization id for organization scoped requests.
+
+## Verification actually run in Phase 7
+
+- Backend test suite: 17 new tests in `tests/test_phase7.py`, all passing against SQLite. They cover the public plans endpoint (four plans, prices null, price status not set), onboarding progress from stored records (account and organization done, store pending, then done after a store is added with the unavailable note, plan done after choosing growth), onboarding rejection of an unknown step and an unknown plan, the first agent run step needing a stored run, the support request flow (create, reply as staff, resolve, list), sensitive category escalation (refund goes to escalated with high priority), rejection of an unknown category and status, support request tenant isolation (404 across organizations), alert rule creation and check with a notification recorded, a rule below threshold not notifying, rejection of an unknown metric, the `check_alert_rules` Celery task through `.apply()`, the metrics endpoint from stored data (3 runs, 2 completed, 1 failed, 900 stub tokens, 2 decisions, 1 pending approval), the beta-readiness report on an empty organization (all rates null, verdict not ready for beta, open gaps listed) and on seeded stub runs (3 runs, success rate 0.6667, average decision confidence 0.65, approval rate 1.0, 900 stub tokens, 1 failed run), beta-readiness tenant isolation, and the error tracking hook reporting provider none.
+- Full clean run after the ruff format pass: backend pytest 181 passed, 0 failed, in 484.74s against SQLite (test file database per session), including the 17 Phase 7 tests. The migration test covers the same upgrade and downgrade path.
+- Alembic migration 0007: upgrade to head and downgrade to 0006 and back, run against a live PostgreSQL 16 database (`sellerpilot_test` on localhost). After upgrade: 85 tables, revision 0007, 4 plans, 8 agents, 31 capability rows, and row level security enabled with the `tenant_isolation` policy on all 5 Phase 7 tenant tables. Downgrade to 0006 left 80 tables with the Phase 7 tables gone, then upgrade back to head returned to 0007 with 85 tables. The SQLite migration test in the suite covers the same upgrade and downgrade path and the 5 new table names. Note: the Alembic CLI in this environment defaults to the psycopg2 driver, which is not installed; the round trip was run with `postgresql+psycopg://` URLs against the same database.
+- Frontend typecheck passed with no errors, ESLint passed with no warnings or errors, and the production build passed with 31 static pages, including the new `/pricing`, `/demo`, `/onboarding`, `/support`, `/help`, `/terms`, `/privacy`, and `/data-processing` pages.
+- Ruff: check and format both pass on the backend (app and tests), including the new launch package, router, migration, and Phase 7 tests.
+- Three real bugs were found by the new tests and fixed during verification: the onboarding code read `user.email_verified`, but the User model stores `email_verified_at`; the onboarding plan step was wiped because rebuilding `steps_json` dropped the stored plan choice (now preserved per step); and the notification type check constraint did not allow `alert_rule`, so alert notifications failed with a constraint error (the constraint is widened by migration 0007, following the migration 0003 batch pattern).
+- PostgreSQL 16 and Redis 7 were reinstalled via apt during this phase after a VM replacement removed them, and both were confirmed running (PostgreSQL accepting connections, Redis PING returned PONG) before the live migration round trip.
+- Docker is not installed on the VM, so no Docker build or Compose run was attempted.
 
 ## Verification actually run in Phase 6
 
@@ -427,6 +467,7 @@ Analytics Dashboard, 10 of 10 items:
 - Live acceptance for v0.5 and v0.6 is BLOCKED: real test accounts can connect and synchronize supported data is not verified, because no test accounts exist. That is an Aqib-only step.
 - No live LLM run. The agents run with the stub provider only; no LLM API key exists, so no real model call has been made. Live agent runs are BLOCKED until Aqib supplies a key.
 - No billing, no production deployment, no beta sellers, no public launch.
+- Phase 7 is partial by design (v1.3 1 of 13, v1.3.1 11 of 18). No real seller, real store, live marketplace account, production deployment, domain, SSL certificate, production database, live backup, live Stripe verification, or lawyer review exists. The beta-readiness report measures stub runs only and does not validate the product for real sellers.
 - No license file. A license is added before any public release or open source distribution.
 
 ## Honest counts
@@ -460,14 +501,17 @@ Analytics Dashboard, 10 of 10 items:
 - No real mailer exists (v1.2.1): email notifications use the dev outbox file in development; no real email was sent.
 - Per-organization storage accounting is not implemented (v1.2): storage usage is reported unavailable, not guessed. AI token counts are stub counts; no live model call has been made.
 - Report scheduling and pending downgrade application need Celery Beat wiring in deployment (v1.2, v1.2.1): the tasks are defined and tested through `.apply()`, but no Beat schedule exists in this repository.
+- Monitoring and error alerting are code only (v1.3.1): no live monitoring provider, alerting provider, or error tracking provider is connected. The error tracking hook records to the structured log only. Alert rules notify through the in-app notification engine.
+- The legal documents are drafts (v1.3.1): terms, privacy policy, and data processing disclosures are not final and not lawyer reviewed.
+- The demo environment shows invented sample data, clearly labelled as such on the page. No demo figure is stored in any organization and none appears in a real dashboard.
 
 ## Next version
 
-v1.3, Closed Beta. Planned work: invite-only closed beta, real sellers, pilot feedback, and the launch items in ROADMAP.md. See ROADMAP.md.
+v1.4, Advanced Agent Workforce. Planned work: advanced agent capabilities, forecasting with transparent statistics, and dropshipping intelligence. See ROADMAP.md.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
 
-Phase 6 is complete: v1.2 18 of 18, v1.2.1 10 of 10, v1.2.2 10 of 10, all with evidence above. No Phase 6 item is left unticked.
+Phase 7 is partial by design: v1.3 1 of 13, v1.3.1 11 of 18, all with evidence above. The unticked items are Aqib-only real-world steps, recorded in the checklist with dated notes.
 
 Phase 5 is complete: v1.1 16 of 16, v1.1.1 8 of 8, v1.1.2 7 of 7, all with evidence above. No Phase 5 item is left unticked.
 

@@ -80,8 +80,17 @@ export default function DashboardPage() {
         <a className="mr-4 text-brand-600 underline" href="/purchase-orders">
           Purchase orders
         </a>
-        <a className="text-brand-600 underline" href="/approvals">
+        <a className="mr-4 text-brand-600 underline" href="/approvals">
           Approval Centre
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/onboarding">
+          Onboarding
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/support">
+          Support
+        </a>
+        <a className="text-brand-600 underline" href="/help">
+          Help
         </a>
       </p>
       <section className="mt-6">

@@ -2,6 +2,23 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.3.1] - 2026-12-11
+
+### Added
+
+- v1.3 Closed Beta (partial, 1 of 13 items): support documentation in `docs/support/` (getting started, connecting a store, agent permissions, approvals, billing, getting help) and an in-app `/help` page with the same content. The other 12 items need real sellers, real stores, and real usage, so they stay unticked; see docs/decisions/0011-beta-launch-partial.md.
+- v1.3.1 Public Launch (partial, 11 of 18 items): an honest landing page at `/` (in development, preparing for a closed beta, no customers or metrics claimed), a pricing page at `/pricing` from a public plans endpoint that returns prices as null with price status not set, a demo environment at `/demo` with static sample data behind a visible banner and an exit link (demo data never enters an organization's tables), a guided onboarding workflow (five steps, each completing only when the stored record behind it exists) with the `/onboarding` page, a product support workflow (requests, replies, escalation of refund, dispute, and legal cases, status changes) with the `/support` page, product documentation in `docs/product/` (overview of the 18 modules, the eight agents, the OBSERVE to REPORT cycle, the permission model), draft legal documents in `docs/legal/` and on `/terms`, `/privacy`, `/data-processing` (each headed DRAFT, requiring lawyer review), monitoring code (a metrics endpoint from stored rows, structured health checks, an error tracking hook with no provider connected by default), error alerting code (alert rules evaluated against stored data, notified through the notification engine, plus a Celery `check_alert_rules` task), a production deployment runbook with backup and restore procedures and a production-readiness checklist listing every open item, and a beta-readiness report endpoint computed from stored data only (agent run outcomes, decision confidence, approval outcomes, stub token totals, operational failures, open gaps, verdict `not_ready_for_beta`). Alembic migration 0007: 5 new tables (onboarding_progress, support_requests, support_request_replies, alert_rules, beta_readiness_reports), with row level security on all five in PostgreSQL, and the notification type check constraint widened to allow `alert_rule`.
+- Frontend `/pricing`, `/demo`, `/onboarding`, `/support`, `/help`, `/terms`, `/privacy`, and `/data-processing` pages, with dashboard and navigation links, all showing real stored data only except `/demo`, which is labelled sample data.
+- Decision record: docs/decisions/0011-beta-launch-partial.md.
+
+### Known limitations
+
+- Phase 7 is partial by design. No real seller, real store, live marketplace account, production deployment, domain, SSL certificate, production database, live backup, live Stripe verification, or lawyer review exists. Those items stay unticked.
+- The beta-readiness report measures stub runs only. It does not validate agent decisions, approval workflows, AI costs, or task success for real sellers; those checklist items stay unticked until real sellers exist.
+- Monitoring and error alerting are code only: no live monitoring or alerting provider is connected, and the error tracking hook records to the structured log only.
+- The legal documents are drafts. They are not final and not lawyer reviewed.
+- No live LLM call has been made; agents run with the stub provider. No live Stripe call has been made; no Stripe test key exists.
+
 ## [1.2.2] - 2026-12-11
 
 ### Added

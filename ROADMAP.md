@@ -1,6 +1,6 @@
 # SellerPilot AI Roadmap
 
-Version: 1.2.2
+Version: 1.3.1
 Date: 2026-12-11
 
 Roadmap from v0.1 to v1.5, in order. Complete versions sequentially. Do not skip phases. Do not mark a version complete without evidence.
@@ -185,19 +185,19 @@ Acceptance: sellers can understand what their AI workforce has done and the meas
 
 ### v1.3 - Closed Beta
 
-Status: not started. Aqib only: real sellers, real stores, real accounts.
+Status: partial, 2026-12-11, 1 of 13 items. Support documentation is done (docs/support and /help). The other 12 items are Aqib only: real sellers, real stores, real accounts, real validation.
 
-Recruit initial beta sellers, onboard real stores, connect real marketplace accounts, verify real synchronization, validate agent decisions, validate approval workflows, monitor AI execution costs, measure task success rates, collect customer feedback, identify operational failures, fix critical issues, validate subscription willingness, prepare support documentation.
+Recruit initial beta sellers, onboard real stores, connect real marketplace accounts, verify real synchronization, validate agent decisions, validate approval workflows, monitor AI execution costs, measure task success rates, collect customer feedback, identify operational failures, fix critical issues, validate subscription willingness, prepare support documentation (done).
 
-Acceptance: real sellers can use the platform for real business operations with measurable value.
+Acceptance: real sellers can use the platform for real business operations with measurable value. Not met: no real seller exists yet.
 
 ### v1.3.1 - Public Launch
 
-Status: not started. Aqib only: production, domain, legal.
+Status: partial, 2026-12-11, 11 of 18 items. Done in code and docs: monitoring, error alerting, terms of service (draft), privacy policy (draft), data processing disclosures (draft), product documentation, landing page, demo environment, pricing page, onboarding workflow, customer support workflow. Still open, Aqib only: production deployment, domain configuration, SSL configuration, production database, backups, billing verification, launch announcement.
 
-Production deployment, domain configuration, SSL configuration, production database, backups, monitoring, error alerting, billing verification, terms of service, privacy policy, data processing disclosures, product documentation, landing page, demo environment, pricing page, onboarding workflow, customer support workflow, launch announcement.
+Production deployment, domain configuration, SSL configuration, production database, backups, monitoring (code done, no live provider connected), error alerting (code done, no live provider connected), billing verification, terms of service (draft, lawyer review required), privacy policy (draft, lawyer review required), data processing disclosures (draft, lawyer review required), product documentation (done), landing page (done), demo environment (done), pricing page (done), onboarding workflow (done), customer support workflow (done), launch announcement.
 
-Acceptance: a new customer can discover, register, connect a store, subscribe and use the product.
+Acceptance: a new customer can discover, register, connect a store, subscribe and use the product. Not met: no production deployment, no real store connection, and no live billing exist yet.
 
 ## Phase 8: Advanced Intelligence
 

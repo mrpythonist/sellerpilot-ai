@@ -109,7 +109,7 @@ Status: Security model, with the v0.2 to v0.9 controls implemented: Argon2id pas
 - Production runs on AWS ready infrastructure, with the database in a private network, no public database port, and access only from the application and worker hosts.
 - Secrets are stored in a managed secret store in production, not in environment files on disk.
 - Backups are daily in production, with point in time recovery where the host supports it. Backup restoration is tested in v1.5.
-- Monitoring and error alerting are configured in production. Critical alerts cover failed syncs, failed agent runs, dead letter queue growth, token refresh failures, and billing failures.
+- Monitoring and error alerting code exists in v1.3.1: a metrics endpoint from stored rows, structured health checks, an error tracking hook whose provider is configurable and empty by default, and alert rules evaluated against stored data and notified through the notification engine. No live monitoring or alerting provider is connected yet; wiring one is an Aqib only deployment step. Critical alerts cover failed syncs, failed agent runs, dead letter queue growth, token refresh failures, and billing failures.
 - Domain and SSL configuration, including TLS certificates, are Aqib only steps in v1.3.1.
 
 ## 12. Threats and handling

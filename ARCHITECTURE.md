@@ -60,7 +60,7 @@ The MVP is complete at v1.1.2. It includes:
 - v1.0.1 to v1.0.5: Product Research, Competitor Intelligence, Listing Optimization, Customer Support, and Order Operations agents as working agents with approval workflows.
 - v1.1 to v1.1.2: automation and decision engine with multi-agent workflows, a business rule engine, purchase orders with approval based ordering, and autonomous listing operations.
 
-Post MVP work is v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise. v1.2 billing and reporting is built in Phase 6: Stripe test mode only with a stub provider when no key is configured, plans as configurable limits only, and no prices set yet.
+Post MVP work is v1.3 closed beta, v1.3.1 public launch, v1.4 advanced intelligence and dropshipping intelligence, and v1.5 production scale and enterprise. v1.2 billing and reporting is built in Phase 6: Stripe test mode only with a stub provider when no key is configured, plans as configurable limits only, and no prices set yet. v1.3 and v1.3.1 are built partial in Phase 7: the launch tooling that needs no real sellers (landing page, pricing page, demo environment, onboarding and support workflows, documentation, draft legal documents, monitoring and alerting code, deployment runbook, beta-readiness report). The real-world parts (beta sellers, real stores, production deployment, domain, live billing, lawyer review) stay open and are Aqib only.
 
 Amazon, supplier live APIs, advanced forecasting, beta, and launch are not MVP. They are later versions, and their acceptance depends on real accounts and real sellers, which are Aqib only.
 

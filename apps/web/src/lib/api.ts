@@ -763,6 +763,99 @@ export function formatMinor(minor: number | null | undefined, currencyCode = "US
   return `${(minor / 100).toFixed(2)} ${currencyCode}`;
 }
 
+export type PublicPlan = {
+  id: string;
+  name: string;
+  description: string;
+  limits: Record<string, number>;
+  price_minor: number | null;
+  price_status: string;
+  price_note: string;
+};
+
+export type OnboardingStep = {
+  name: string;
+  status: string;
+  detail: string;
+};
+
+export type OnboardingProgress = {
+  organization_id: string;
+  current_step: string;
+  completed_at: string | null;
+  steps: OnboardingStep[];
+};
+
+export type LaunchMetrics = {
+  generated_at: string;
+  source: string;
+  stores: number;
+  products: number;
+  orders: number;
+  agent_runs_total: number;
+  agent_runs_completed: number;
+  agent_runs_failed: number;
+  agent_runs_waiting_approval: number;
+  tokens_used_total: number;
+  tokens_source: string;
+  decisions_total: number;
+  decisions_verified: number;
+  approvals_pending: number;
+  inventory_alerts_open: number;
+  sync_runs_failed_24h: number;
+  error_log_events_24h: number;
+  subscriptions: number;
+  error_tracking_provider: string;
+};
+
+export type SupportRequestReply = {
+  id: string;
+  user_id: string;
+  body: string;
+  is_staff: boolean;
+  created_at: string | null;
+};
+
+export type SupportRequest = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: string;
+  body: string;
+  created_at: string | null;
+  updated_at: string | null;
+  replies: SupportRequestReply[];
+};
+
+export type AlertRule = {
+  id: string;
+  name: string;
+  metric: string;
+  threshold: number;
+  severity: string;
+  channel: string;
+  enabled: boolean;
+  last_triggered_at: string | null;
+};
+
+export type BetaReadinessSummary = {
+  generated_at: string;
+  source: string;
+  model_source: string;
+  agent_runs: { total: number; completed: number; failed: number; waiting_approval: number; success_rate: number | null; failure_rate: number | null };
+  decisions: { total: number; average_confidence: number | null; low_confidence_below_0_5: number; verified: number; failed: number; verification_rate: number | null };
+  approvals: { total: number; approved: number; rejected: number; pending: number; approval_rate: number | null };
+  ai_costs: { tokens_used_total: number; provider: string; note: string };
+  stores: { total: number; real_synchronised: number; note: string };
+  operational_failures: { total: number; failed_agent_runs: number; failed_syncs: number; error_log_events: number; items: { type: string; id: string; status?: string; agent?: string; error_code?: string | null; error_message?: string | null }[] };
+  open_gaps: string[];
+  verdict: string;
+  verdict_reason: string;
+};
+
 export const api = {
   register: (email: string, password: string, full_name: string) =>
     request<{ id: string }>("/api/v1/auth/register", {
@@ -1193,4 +1286,43 @@ export const api = {
     const response = await fetch(`${API_URL}/health`);
     return response.json();
   },
+  listPublicPlans: () =>
+    request<{ plans: PublicPlan[]; price_status: string }>(`/api/v1/launch/plans`),
+  getOnboarding: (organizationId: string) =>
+    request<OnboardingProgress>(`/api/v1/launch/organizations/${organizationId}/onboarding`),
+  advanceOnboarding: (organizationId: string, step: string, planName?: string) =>
+    request<OnboardingProgress>(`/api/v1/launch/organizations/${organizationId}/onboarding/advance`, {
+      method: "POST",
+      body: JSON.stringify({ step, plan_name: planName ?? null }),
+    }),
+  getLaunchMetrics: (organizationId: string) =>
+    request<LaunchMetrics>(`/api/v1/launch/organizations/${organizationId}/metrics`),
+  listSupportRequests: (organizationId: string) =>
+    request<SupportRequest[]>(`/api/v1/launch/organizations/${organizationId}/support-requests`),
+  createSupportRequest: (organizationId: string, subject: string, category: string, body: string) =>
+    request<SupportRequest>(`/api/v1/launch/organizations/${organizationId}/support-requests`, {
+      method: "POST",
+      body: JSON.stringify({ subject, category, body }),
+    }),
+  replySupportRequest: (organizationId: string, requestId: string, body: string) =>
+    request<SupportRequest>(
+      `/api/v1/launch/organizations/${organizationId}/support-requests/${requestId}/replies`,
+      { method: "POST", body: JSON.stringify({ body }) },
+    ),
+  listAlertRules: (organizationId: string) =>
+    request<AlertRule[]>(`/api/v1/launch/organizations/${organizationId}/alert-rules`),
+  createAlertRule: (organizationId: string, name: string, metric: string, threshold: number, severity: string) =>
+    request<{ id: string; name: string; metric: string; threshold: number }>(
+      `/api/v1/launch/organizations/${organizationId}/alert-rules`,
+      { method: "POST", body: JSON.stringify({ name, metric, threshold, severity }) },
+    ),
+  runBetaReadiness: (organizationId: string) =>
+    request<{ id: string; summary: BetaReadinessSummary }>(
+      `/api/v1/launch/organizations/${organizationId}/beta-readiness/run`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  getBetaReadinessLatest: (organizationId: string) =>
+    request<{ id: string; summary: BetaReadinessSummary; created_at: string } | null>(
+      `/api/v1/launch/organizations/${organizationId}/beta-readiness/latest`,
+    ),
 };

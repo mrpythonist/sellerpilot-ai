@@ -15,6 +15,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <a href="/" className="text-lg font-semibold">SellerPilot AI</a>
             <nav className="flex gap-4 text-sm">
               <a href="/dashboard">Dashboard</a>
+              <a href="/pricing">Pricing</a>
+              <a href="/demo">Demo</a>
+              <a href="/help">Help</a>
               <a href="/login">Log in</a>
               <a href="/register">Register</a>
             </nav>

@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     stripe_webhook_secret: str = ""
     stripe_mode: str = "test"
 
+    # Error tracking (v1.3.1). The provider name is configurable, but
+    # no provider is connected by default. With the value empty, the
+    # error tracking hook in app/launch/monitoring.py records errors
+    # in the structured log only and always says so in its return
+    # value. No error is ever claimed as sent to a provider.
+    error_tracking_provider: str = ""
+
     # Email. In development with no SMTP host configured, mail is written to
     # a dev outbox file instead of being sent. No real email is ever sent
     # from the dev path, and no token is written to the application logs.

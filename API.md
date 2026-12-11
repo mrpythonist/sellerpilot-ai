@@ -389,6 +389,23 @@ Billing runs in Stripe test mode only. Plan prices are not set: plans are limits
 
 Enforcement: creating a store, creating a product, starting an agent run, and starting a workflow are refused with 403 when the plan limit for that metric is reached. Order sync never drops synced data; an orders overage only creates a usage-limit notification.
 
+### 3.16a Launch, onboarding, support, monitoring
+
+Beta and launch tooling (v1.3, v1.3.1). Every figure comes from stored rows only. Plan prices are not set, so the public plans endpoint returns price null with price status not_set.
+
+- `GET /api/v1/launch/plans` - public, no auth. The four plans with descriptions and limits. price_minor is null, price_status is not_set.
+- `GET /api/v1/launch/organizations/{organization_id}/onboarding` - onboarding progress: current step and the five steps with status and detail. A step completes only when the stored record behind it exists.
+- `POST /api/v1/launch/organizations/{organization_id}/onboarding/advance` - advance onboarding. Body: step, plan_name (optional, only used for the plan step and only when it names a real plan).
+- `GET /api/v1/launch/organizations/{organization_id}/metrics` - counts from stored rows only: stores, products, orders, agent runs by status, stub token totals, decisions, pending approvals, open inventory alerts, failed syncs and error log events in the last 24 hours, subscriptions, and the error tracking provider (none by default).
+- `GET /api/v1/launch/organizations/{organization_id}/alert-rules` - list alert rules. `POST` the same path creates a rule (manager or above). Body: name, metric (failed_agent_runs, failed_syncs, pending_approvals, error_log_events, token_usage), threshold, severity, channel. `DELETE /api/v1/launch/organizations/{organization_id}/alert-rules/{rule_id}` removes a rule (admin or above).
+- `POST /api/v1/launch/organizations/{organization_id}/alert-rules/check` - evaluate enabled rules and notify through the notification engine for each triggered rule. No live monitoring provider is involved.
+- `POST /api/v1/launch/organizations/{organization_id}/support-requests` - submit a product support request. Body: subject, category, body. Refund, dispute, and legal categories are escalated at once with high priority and are never auto-answered.
+- `GET /api/v1/launch/organizations/{organization_id}/support-requests` - list support requests with replies. `GET .../support-requests/{request_id}` gets one.
+- `POST /api/v1/launch/organizations/{organization_id}/support-requests/{request_id}/replies` - reply to a request. Owners and admins reply as staff.
+- `POST /api/v1/launch/organizations/{organization_id}/support-requests/{request_id}/status` - set the status (admin or above): open, in_progress, waiting_customer, resolved, escalated, closed.
+- `POST /api/v1/launch/organizations/{organization_id}/beta-readiness/run` - generate a beta-readiness report from stored data (admin or above). Rates are null when no data exists. The verdict is not_ready_for_beta while the open gaps remain.
+- `GET /api/v1/launch/organizations/{organization_id}/beta-readiness/latest` - the latest beta-readiness report, or null.
+
 ### 3.17 Reports
 
 Reports are computed from stored data only. A section with no data is marked unavailable with a reason, never filled with invented figures.

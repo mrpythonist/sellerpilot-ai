@@ -565,3 +565,31 @@ class NotificationPreferencesIn(BaseModel):
 class ReportGenerateIn(BaseModel):
     report_type: str = Field(min_length=1, max_length=30)
     days: int | None = Field(default=None, ge=1, le=365)
+
+
+class OnboardingAdvanceIn(BaseModel):
+    step: str = Field(min_length=1, max_length=30)
+    plan_name: str | None = Field(default=None, max_length=50)
+
+
+class SupportRequestCreateIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    category: str = Field(default="other", max_length=30)
+    body: str = Field(default="", max_length=5000)
+
+
+class SupportRequestReplyIn(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+
+class SupportRequestStatusIn(BaseModel):
+    status: str = Field(min_length=1, max_length=20)
+
+
+class AlertRuleCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    metric: str = Field(min_length=1, max_length=30)
+    threshold: int = Field(ge=0)
+    severity: str = Field(default="warning", max_length=20)
+    channel: str = Field(default="in_app", max_length=20)
+    enabled: bool = True

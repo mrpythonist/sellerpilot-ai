@@ -543,6 +543,16 @@ Built in v1.0 by migration 0004, which created the `permissions` and `emergency_
 - Import type values: `supplier_catalog`, `supplier_prices`, `supplier_availability`, `products`, `inventory`, `reviews`. The `reviews` value was added by migration 0003; the 0002 constraint did not include it.
 - Purpose: CSV import audit trail.
 
+### 3.11 Launch, onboarding, support, monitoring (v1.3, v1.3.1)
+
+- `onboarding_progress`: `id`, `organization_id` (unique), `current_step`, `steps_json`, `completed_at`, `created_at`, `updated_at`. Steps: account, organization, store, plan, first_agent_run. The plan step stores the chosen plan name; other steps store status only.
+- `support_requests`: `id`, `organization_id`, `user_id`, `subject`, `category`, `priority`, `status`, `body`, `created_at`, `updated_at`. Category values: billing, account, store_connection, agents, bug, feature, refund, dispute, legal, other. Status values: open, in_progress, waiting_customer, resolved, escalated, closed. Refund, dispute, and legal are escalated at once.
+- `support_request_replies`: `id`, `organization_id`, `request_id`, `user_id`, `body`, `is_staff`, `created_at`.
+- `beta_readiness_reports`: `id`, `organization_id`, `summary_json`, `generated_by`, `created_at`. The summary is a snapshot: agent run outcomes, decision confidence, approval outcomes, stub token totals, operational failures, open gaps, verdict.
+- `alert_rules`: `id`, `organization_id`, `name`, `metric`, `threshold`, `severity`, `channel`, `enabled`, `last_triggered_at`, `created_at`, `updated_at`. Metric values: failed_agent_runs, failed_syncs, pending_approvals, error_log_events, token_usage.
+- Migration 0007 also widens the `notifications` check constraint `ck_notification_type` to allow `alert_rule`, using the same batch pattern as migration 0003, so alert rules can notify through the notification engine.
+- Purpose: beta and launch tooling. No rows are seeded.
+
 ## 4. Indexes
 
 Indexes are defined in migrations. Planned indexes include:

@@ -1920,7 +1920,8 @@ class Notification(Base):
             "notification_type IN ('decision_ready', 'approval_needed', 'payment_failed', "
             "'subscription_changed', 'usage_limit_warning', 'usage_limit_exceeded', "
             "'inventory_alert', 'supplier_price_change', 'competitor_price_change', "
-            "'order_exception', 'report_ready', 'agent_completed', 'automation_completed', 'system')",
+            "'order_exception', 'report_ready', 'agent_completed', 'automation_completed', "
+            "'alert_rule', 'system')",
             name="ck_notification_type",
         ),
         CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_notification_severity"),
@@ -2019,6 +2020,175 @@ class Report(Base):
     period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="generated")
+    summary_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    generated_by: Mapped[str] = mapped_column(String(30), nullable=False, default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+ONBOARDING_STEPS = ("account", "organization", "store", "plan", "first_agent_run")
+
+
+class OnboardingProgress(Base):
+    """Guided onboarding progress for one organization (v1.3.1).
+
+    Steps are account, organization, store, plan, first_agent_run.
+    Each step stores its status and when it completed. The store step
+    completes when a store record exists; a real marketplace connection
+    is still unavailable, so the step records whether the store is a
+    stub or test connection. No step is ever marked complete without
+    the stored record that proves it.
+    """
+
+    __tablename__ = "onboarding_progress"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        GUID, ForeignKey("organizations.id"), nullable=False, unique=True, index=True
+    )
+    current_step: Mapped[str] = mapped_column(String(30), nullable=False, default="account")
+    steps_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+SUPPORT_REQUEST_CATEGORIES = (
+    "billing",
+    "account",
+    "store_connection",
+    "agents",
+    "bug",
+    "feature",
+    "refund",
+    "dispute",
+    "legal",
+    "other",
+)
+
+SUPPORT_SENSITIVE_CATEGORIES = ("refund", "dispute", "legal")
+
+
+class SupportRequest(Base):
+    """A support request from a seller to the SellerPilot team (v1.3.1).
+
+    This is the product support workflow, separate from the customer
+    support agent (v1.0.4), which answers a seller's own customers.
+    Sensitive categories (refund, dispute, legal) are escalated at
+    once and are never auto-answered. There is no support team yet,
+    so requests wait for an owner or admin of the organization to
+    reply; the request itself is the record, not a promise of a
+    response time.
+    """
+
+    __tablename__ = "support_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('billing', 'account', 'store_connection', 'agents', 'bug', "
+            "'feature', 'refund', 'dispute', 'legal', 'other')",
+            name="ck_support_request_category",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="ck_support_request_priority",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'waiting_customer', 'resolved', 'escalated', 'closed')",
+            name="ck_support_request_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    category: Mapped[str] = mapped_column(String(30), nullable=False, default="other")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class SupportRequestReply(Base):
+    """One reply on a support request (v1.3.1)."""
+
+    __tablename__ = "support_request_replies"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("support_requests.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_staff: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+ALERT_RULE_METRICS = (
+    "failed_agent_runs",
+    "failed_syncs",
+    "pending_approvals",
+    "error_log_events",
+    "token_usage",
+)
+
+
+class AlertRule(Base):
+    """An alerting rule evaluated against stored data (v1.3.1).
+
+    The metric is a count over stored rows (failed agent runs, failed
+    syncs, pending approvals, error log rows, stub token usage) in the
+    last 24 hours, except token usage, which is the current month
+    total. When the count reaches the threshold, the check task sends
+    a notification through the Phase 6 notification engine. No live
+    monitoring provider is connected; the rule and the notification
+    are the alerting, and the provider field records that.
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "metric IN ('failed_agent_runs', 'failed_syncs', 'pending_approvals', "
+            "'error_log_events', 'token_usage')",
+            name="ck_alert_rule_metric",
+        ),
+        CheckConstraint("severity IN ('info', 'warning', 'critical')", name="ck_alert_rule_severity"),
+        CheckConstraint("channel IN ('in_app', 'email')", name="ck_alert_rule_channel"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    threshold: Mapped[int] = mapped_column(nullable=False, default=1)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="warning")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="in_app")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class BetaReadinessReport(Base):
+    """One beta-readiness report computed from stored data (v1.3).
+
+    The summary is a snapshot of agent run outcomes, decision
+    confidence, approval outcomes, stub token totals, and operational
+    failures found in stored logs. A rate is null when there is no
+    data behind it, never 0 or 100 by default. The report measures
+    what the stub runs did; it does not validate the product for real
+    sellers, and real validation stays open until real sellers exist.
+    """
+
+    __tablename__ = "beta_readiness_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
     summary_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
     generated_by: Mapped[str] = mapped_column(String(30), nullable=False, default="system")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)

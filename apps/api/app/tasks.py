@@ -476,3 +476,47 @@ def apply_pending_downgrades(self):
     except Exception as exc:
         logger.error("pending downgrades failed")
         raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="notifications")
+def check_alert_rules(self, organization_id: str):
+    """Evaluate enabled alert rules and notify for triggered ones (v1.3.1).
+
+    Notifications go through the Phase 6 notification engine. No
+    live monitoring provider is involved. Beat wiring for the
+    schedule is a deployment concern.
+    """
+    from .database import utcnow
+    from .launch.monitoring import evaluate_alert_rules
+    from .models import AlertRule, Organization
+    from .notifications import notify
+
+    db = SessionLocal()
+    try:
+        org = db.get(Organization, organization_id)
+        if org is None:
+            return {"status": "ok", "triggered": 0}
+        triggered = evaluate_alert_rules(db, org.id)
+        for item in triggered:
+            rule = db.get(AlertRule, item["rule_id"])
+            if rule is None:
+                continue
+            notify(
+                db,
+                org,
+                notification_type="alert_rule",
+                severity=item["severity"],
+                title=f"Alert: {item['name']}",
+                body=(
+                    f"Alert rule {item['name']} triggered: {item['metric']} is {item['value']}, "
+                    f"threshold {item['threshold']}."
+                ),
+                related_type="alert_rule",
+                related_id=item["rule_id"],
+            )
+            rule.last_triggered_at = utcnow()
+        db.commit()
+        return {"status": "ok", "triggered": len(triggered)}
+    except Exception as exc:
+        logger.error("alert rule check failed")
+        raise self.retry(exc=exc)
