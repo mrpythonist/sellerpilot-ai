@@ -1,8 +1,10 @@
 """Background tasks.
 
 Every task checks stored state before acting and is safe to retry.
-A task that fails permanently is not retried forever; it is recorded
-and moved to the dead letter queue by the worker configuration.
+A task that fails permanently is not retried forever; the failure is
+recorded on the run record and logged. There is no dead letter queue
+routing: the dead_letter queue is declared in the Celery config, but
+no task routes there and no failure handler moves jobs to it.
 """
 
 from .celery_app import celery_app
@@ -579,4 +581,49 @@ def run_dropshipping_monitoring(self, organization_id: str):
         return {"status": "ok", "raised": len(raised)}
     except Exception as exc:
         logger.error("dropshipping monitoring failed", extra={"organization_id": organization_id})
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="default")
+def run_data_retention(self, organization_id: str | None = None):
+    """Purge log rows past their retention policy (v1.5).
+
+    With an organization id, only that organization is purged. With
+    none, every organization with an enabled policy is purged. Only
+    audit and integration log rows are ever deleted; business records
+    are never touched by retention.
+    """
+    import uuid
+
+    from .enterprise import run_retention
+    from .models import DataRetentionPolicy, Organization
+
+    db = SessionLocal()
+    try:
+        if organization_id:
+            org = db.get(Organization, uuid.UUID(organization_id))
+            if org is None:
+                return {"status": "missing"}
+            return {"status": "ok", "results": [run_retention(db, org.id)]}
+        org_ids = [row[0] for row in db.query(DataRetentionPolicy.organization_id).distinct().all()]
+        results = [run_retention(db, org_id) for org_id in org_ids]
+        return {"status": "ok", "results": results}
+    except Exception as exc:
+        logger.error("data retention task failed")
+        raise self.retry(exc=exc)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60, queue="default")
+def enforce_ai_budgets(self):
+    """Disable agent configs for organizations over their monthly AI
+    token budget (v1.5). See enterprise.enforce_ai_budgets. A seller
+    re-enables configs by raising the budget; the task never deletes
+    a config."""
+    from .enterprise import enforce_ai_budgets as _enforce
+
+    db = SessionLocal()
+    try:
+        return {"status": "ok", "results": _enforce(db)}
+    except Exception as exc:
+        logger.error("AI budget enforcement task failed")
         raise self.retry(exc=exc)

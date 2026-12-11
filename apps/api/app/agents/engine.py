@@ -79,6 +79,10 @@ class AgentRunError(Exception):
         self.error_code = error_code
 
 
+class AiBudgetExceeded(ValueError):
+    """Raised when the monthly AI token budget or spend cap blocks a run."""
+
+
 def _get_config(db: Session, org_id, agent_name: str) -> AgentConfig | None:
     return db.query(AgentConfig).filter_by(organization_id=org_id, agent_id=agent_name).first()
 
@@ -875,11 +879,15 @@ def start_agent_run(
     run finishes, including the stub token count for the run.
     """
     from ..billing.service import enforce_limit, record_usage
+    from ..enterprise import ai_budget_allows
 
     entry = get_agent(agent_name)
     if entry is None:
         raise ValueError(f"Agent {agent_name} is not registered.")
     enforce_limit(db, org, "agent_executions")
+    budget_allowed, budget_reason = ai_budget_allows(db, org.id)
+    if not budget_allowed:
+        raise AiBudgetExceeded(budget_reason or "Monthly AI budget reached.")
     run = AgentRun(
         organization_id=org.id,
         agent_id=agent_name,

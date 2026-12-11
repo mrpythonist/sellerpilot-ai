@@ -89,6 +89,12 @@ export default function DashboardPage() {
         <a className="mr-4 text-brand-600 underline" href="/approvals">
           Approval Centre
         </a>
+        <a className="mr-4 text-brand-600 underline" href="/enterprise">
+          Enterprise
+        </a>
+        <a className="mr-4 text-brand-600 underline" href="/readiness">
+          Production readiness
+        </a>
         <a className="mr-4 text-brand-600 underline" href="/onboarding">
           Onboarding
         </a>

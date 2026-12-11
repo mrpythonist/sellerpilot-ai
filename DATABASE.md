@@ -563,6 +563,13 @@ Built in v1.0 by migration 0004, which created the `permissions` and `emergency_
 - Migration 0008 creates the 5 tables with row level security on all five in PostgreSQL, and indexes `ix_forecasts_org_product` and `ix_advanced_alerts_org_status`.
 - Purpose: advanced intelligence and dropshipping monitoring. No rows are seeded.
 
+### 3.13 Enterprise (v1.5)
+
+- `teams`, `team_memberships`, `custom_roles`, `organization_settings`, `ai_cost_budgets`, `data_retention_policies`, `enterprise_usage_overrides`, `integration_settings`, `billing_profiles`, `support_sla_policies`, `data_export_requests`, `production_readiness_reviews`. All 12 are tenant scoped by `organization_id` with row level security in PostgreSQL (migration 0009). No rows are seeded.
+- `organization_memberships` gains `custom_role_id` (nullable, foreign key to `custom_roles` on PostgreSQL; added without the constraint on SQLite, where Alembic cannot add a constrained column). `support_requests` gains `assigned_to_user_id` (nullable). `invoices` gains `approved_for_payment` (boolean, default false).
+- Purpose: enterprise configuration and records. A custom role adds granular permission keys on top of the built-in role; owner-only keys are stripped from non-owners. Usage overrides apply only on the enterprise plan. Retention policies cover log rows only. A readiness review stores its verdict with the open and closed conditions at review time.
+- Migration 0009 also adds 8 composite indexes (see section 4) and enables row level security on the 12 new tables.
+
 ## 4. Indexes
 
 Indexes are defined in migrations. Planned indexes include:
@@ -583,6 +590,7 @@ Indexes are defined in migrations. Planned indexes include:
 - `forecasts (organization_id, product_id)`.
 - `advanced_alerts (organization_id, status)`.
 - `product_research_results (organization_id, rank_score)`.
+- Migration 0009 (v1.5) adds: `agent_runs (organization_id, status)`, `sync_runs (organization_id, status)`, `products (organization_id, status)`, `orders (organization_id, created_at)`, `integration_logs (organization_id, created_at)`, `notifications (organization_id, created_at)`, `decisions (organization_id, execution_status)`, `usage_records (organization_id, metric)`. All 8 were verified present on live PostgreSQL 16.
 
 No index is added without a query that needs it. Index changes are made through migrations.
 

@@ -606,3 +606,88 @@ class AlertRuleCreateIn(BaseModel):
     severity: str = Field(default="warning", max_length=20)
     channel: str = Field(default="in_app", max_length=20)
     enabled: bool = True
+
+
+# --- Phase 9: enterprise (v1.5) ---
+
+
+class TeamCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+
+
+class TeamMemberIn(BaseModel):
+    user_id: str = Field(min_length=1, max_length=50)
+
+
+class CustomRoleCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    permission_keys: list[str] = Field(default_factory=list)
+
+
+class CustomRoleAssignIn(BaseModel):
+    custom_role_id: str | None = None
+
+
+class OrganizationSettingsIn(BaseModel):
+    default_currency_code: str | None = Field(default=None, max_length=3)
+    default_timezone: str | None = Field(default=None, max_length=64)
+    default_language: str | None = Field(default=None, max_length=10)
+    support_email: str | None = Field(default=None, max_length=320)
+    notification_email: str | None = Field(default=None, max_length=320)
+    weekly_report_day: str | None = Field(default=None, max_length=10)
+
+
+class AiCostBudgetIn(BaseModel):
+    monthly_token_budget: int | None = Field(default=None, ge=0)
+    per_run_token_cap: int | None = Field(default=None, ge=0)
+    monthly_spend_cap_minor: int | None = Field(default=None, ge=0)
+    price_per_million_tokens_minor: int | None = Field(default=None, ge=0)
+    preferred_model: str | None = Field(default=None, max_length=100)
+    fallback_model: str | None = Field(default=None, max_length=100)
+    enforce_budget: bool | None = None
+
+
+class RetentionPolicyIn(BaseModel):
+    category: str = Field(min_length=1, max_length=30)
+    retain_days: int = Field(ge=1, le=3650)
+    enabled: bool = True
+
+
+class UsageOverrideIn(BaseModel):
+    metric: str = Field(min_length=1, max_length=40)
+    limit_value: int = Field(ge=-1)
+    reason: str = Field(default="", max_length=1000)
+    expires_at: str | None = None
+
+
+class IntegrationSettingIn(BaseModel):
+    enabled: bool | None = None
+    rate_limit_per_minute: int | None = Field(default=None, ge=1)
+    webhooks_enabled: bool | None = None
+    auto_sync_enabled: bool | None = None
+
+
+class BillingProfileIn(BaseModel):
+    billing_email: str | None = Field(default=None, max_length=320)
+    billing_name: str | None = Field(default=None, max_length=200)
+    tax_id: str | None = Field(default=None, max_length=100)
+    purchase_order_required: bool | None = None
+    invoice_approval_required: bool | None = None
+    dunning_retry_days: int | None = Field(default=None, ge=0, le=30)
+
+
+class SlaPolicyIn(BaseModel):
+    category: str = Field(min_length=1, max_length=30)
+    first_response_minutes: int = Field(ge=1, le=43200)
+    resolution_minutes: int = Field(ge=1, le=43200)
+
+
+class SupportAssignIn(BaseModel):
+    user_id: str = Field(min_length=1, max_length=50)
+
+
+class OrganizationDeleteIn(BaseModel):
+    confirm: str = Field(min_length=1, max_length=20)
+    export_verified: bool = False

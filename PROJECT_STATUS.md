@@ -1,9 +1,9 @@
 # SellerPilot AI Project Status
 
-Version: 1.4.1
+Version: 1.5.0
 Date: 2026-12-11
 Repo: mrpythonist/sellerpilot-ai
-Status: Phase 8 (v1.4 and v1.4.1) complete, 23 of 23 items, built and verified locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still d1a3b376 (Phase 7).
+Status: Phase 9 (v1.5) partial by design, 32 of 34 items, built and verified locally, build and verify only. Nothing has been pushed to GitHub in this phase yet. Remote head is still a9b97070 (Phase 8). Final production-readiness review complete, verdict NO-GO: all 14 GO conditions are open, all Aqib-only.
 
 ## What v0.1 was
 
@@ -533,6 +533,65 @@ Dropshipping Intelligence, 10 of 10 items:
 - Live marketplace connections: 0
 - Real stores synchronised: 0
 
+## What is done in v1.5
+
+Production Scale and Enterprise, 32 of 34 items, partial by design. Reliability 9 of 9, security 8 of 8, enterprise 8 of 8, final release 7 of 9. The two unticked items are "No unresolved critical security issues" (10 pip-audit advisories remain) and "Production monitoring operational" (no live monitoring provider is connected). The final production-readiness review is ticked only as "review completed, verdict NO-GO". See docs/launch/production-readiness-review-1.5.md and docs/decisions/0013-production-scale-enterprise.md.
+
+Reliability:
+
+- Load testing: scripts/load_test.py, in-process TestClient against a fresh SQLite database, 700 requests across 7 phases (concurrency 1 to 80), 0 errors. p95 49.1 ms at concurrency 1, about 1200 ms at concurrency 50 to 80. No breaking point found up to concurrency 80. Live-server run over real HTTP (uvicorn, fresh SQLite): 600 requests, 0 errors, breaking point at concurrency 50 (p95 2186.5 ms). Local single-node measurements only; production-scale capacity is not claimed. See docs/performance/load-test-1.5.md and docs/performance/load-stress-testing-1.5.md.
+- Stress testing: same script, concurrency raised until the error rate passed 5 percent or p95 passed 2000 ms; neither happened by concurrency 80 in TestClient mode. The live-server run found the breaking point at concurrency 50.
+- Database optimization: migration 0009 adds 8 composite indexes (agent runs, sync runs, products, orders, integration logs, notifications, decisions, usage records, all scoped by organization_id). All 8 verified present on live PostgreSQL 16. See docs/performance/database-optimization-1.5.md.
+- Queue optimization: prefetch 1, worker max tasks per child 500, task time limits (soft 1500 s, hard 1800 s), per-task rate limits, daily Beat schedules for retention and budget enforcement. Correction: the dead letter queue is declared only; no task routes there and no failure handler exists, so exhausted tasks do not land in any DLQ. The docstrings in celery_app.py and tasks.py that claim otherwise are wrong and are recorded here as a known limitation. See docs/performance/queue-worker-scaling-1.5.md.
+- Background worker scaling: per-queue worker configuration and scaling guidance in code and docs. Configuration and documentation only; no live scaled deployment exists and no worker was run under load.
+- API performance optimization: `x-response-time-ms` header on every response, slow-request log over 500 ms, 8 new database indexes. No query rewrite: no slow query was measured on test data.
+- AI cost optimization: monthly token budgets, per-run token caps, spend-cap estimates, model routing, enforcement at run start (403 when over budget) and by daily Celery task (disables over-budget agent configs), verified with the stub provider only. No live LLM cost exists. See docs/performance/ai-cost-optimization-1.5.md.
+- Recovery testing and backup restoration testing: scripts/backup_restore_test.py. SQLite backup (1,839,104 bytes) restored with counts matching exactly; live PostgreSQL 16 pg_dump backup (224,664 bytes) restored with counts matching exactly (1 organization, 1 store, 1 product, 1 order, 1 invoice). No production backup exists. See docs/deployment/recovery-procedures-1.5.md.
+
+Security:
+
+- Security audit: self-audit in code and tests, scripts/security_audit.py, 14 checks, 14 passed. This is a SELF-AUDIT, never a penetration test. See docs/security/self-audit-1.5.md.
+- Tenant isolation audit: cross-tenant reads return 404 on the new enterprise tables; row level security enabled on all 12 new tables in migration 0009.
+- OAuth security audit: state valid, tampered, wrong-provider, expired, and garbage cases verified. No real OAuth flow verified: no OAuth app credentials exist.
+- Permission audit: granular keys, custom-role union, owner-only `data.delete` stripped from non-owners, viewer cannot create teams or assign support requests.
+- API security testing: 401 without and with a bad token, 404 cross-tenant, 413 over 1 MB, login rate limit 429 after 5 failures, security headers on every response.
+- Security fixes in v1.5: four real bugs found by probing and fixed with regression tests (4 new tests in tests/test_phase9.py, 30 Phase 9 tests total): chunked request bodies bypassed the 1 MB limit (streaming byte-count enforcement added, multipart limit 6 MB so the intended 5 MB image upload still works); the login rate limit was bypassable with a spoofed X-Forwarded-For (limiter now keyed on email alone); a placeholder SECRET_KEY/TOKEN_ENCRYPTION_KEY was usable with APP_ENV=production (startup now refuses); requirements.txt was unresolvable (pydantic-settings pin raised 2.7.0 to 2.16.4, the version already installed). PostCSS upgraded 8.4.49 to 8.5.34, fixing 4 advisories. See docs/security-audit-v1.5.md.
+- Dependency vulnerability audit: pip-audit ran for real, 10 advisories recorded (6 langgraph carried from Phase 4, 4 new orjson with no fix published). npm audit itself is blocked by the VM network policy (403 policy_denied); an OSV batch query of all 420 installed frontend packages found 33 advisory hits: Next.js 14.2.35, 25 including 2 unauthenticated RCEs (14.2.35 is the latest stable 14.2.x; the fix needs a major upgrade to Next 15.5.28+ or 16.x); PostCSS 8.4.49, 4, fixed by the upgrade to 8.5.34 (the copy nested under Next, 8.4.31, still carries them; build-time only, trusted input); glob 10.3.10, 3, dev-only transitive. Zero vulnerabilities are not claimed.
+- Data retention policies: per-organization policies for audit_logs and integration_logs, retention task and manual run endpoint, log rows only, business records never touched.
+- Data deletion verification: owner-only hard delete requiring an export first and a typed DELETE confirmation, verified by a test that checks every tenant table is empty afterwards.
+
+Enterprise:
+
+- Team management: teams with members, admin-only create and delete, member must already belong to the organization.
+- Advanced role permissions: custom roles with granular keys, effective-permissions endpoint, owner-only key stripping, support assignment checks `support.assign`.
+- Organization settings: one settings row per organization (currency, timezone, language, support and notification email, weekly report day).
+- Advanced audit reports: filtered audit report endpoint with per-action counts and CSV export (admin-only).
+- Enterprise usage limits: per-organization overrides, effective only on the enterprise plan, expiry honoured, verified on starter and enterprise plans.
+- Integration management: per-provider enabled, rate limit, webhooks, auto-sync settings; disabling stops new syncs, never deletes data.
+- Advanced billing: billing profile (billing email, name, tax id, purchase-order flag, invoice-approval gate, dunning retry days) and invoice approve endpoint. No prices set, so no real charge.
+- Support workflows: SLA policies per category, breach report from stored rows, assignment of support requests with status move to in progress. Targets are recorded, not enforced: no support team exists.
+
+Final release:
+
+- All critical tests passing: full backend suite (see verification below), frontend typecheck, lint, and build passed (35 routes, 38 static pages generated, including new /enterprise, /enterprise/settings, /enterprise/audit, /readiness, and /support/sla).
+- No unresolved critical security issues: NOT DONE. 10 pip-audit advisories remain unresolved.
+- Production monitoring operational: NOT DONE. No live monitoring provider is connected.
+- Documentation complete: decision 0013, enterprise features, performance docs, security self-audit, retention and deletion, recovery procedures, marketplace limitations, final readiness review; README, CHANGELOG, PROJECT_STATUS, ROADMAP, API, DATABASE, SECURITY updated.
+- Recovery procedures documented: docs/deployment/recovery-procedures-1.5.md with local test results.
+- Marketplace integration limitations documented: docs/marketplace-limitations.md, complete list of adapter limits and unavailable data.
+- Customer onboarding tested: onboarding flow test in tests/test_phase9.py.
+- Billing tested: subscribe, invoice generation, invoice approval, and pay flow tested in tests/test_phase9.py; zero invoice recorded paid at generation because no prices are set.
+- Final production-readiness review: complete, verdict NO-GO. 14 open GO conditions, all Aqib-only (live LLM key, live marketplace account, live supplier API, live Stripe keys, plan prices, real mailer, production host, domain and TLS, live backups, live monitoring, lawyer review, real sellers, Docker verified, persistent checkpointer).
+
+Verification in v1.5:
+
+- Backend pytest: full suite, 242 passed, 0 failed, in 857.14 s on the working copy, single session (30 new Phase 9 tests; 212 from Phase 8 plus 30 new). Coordinator re-run after the security fixes and ruff format pass. A sibling run earlier the same day also passed 242 from a copy of the backend on tmpfs (/dev/shm), because the VM's overlay filesystem returned intermittent SQLite disk I/O errors on the working copy after a runtime restart; the copy was verified byte-identical to the working copy for app/ and tests/. Standalone Phase 9 run on the working copy also passed (30 passed) before the I/O errors began, and again (30 passed, 110.70 s) after the ruff format fix to middleware.py.
+- Alembic migration 0009: upgrade and downgrade round trip passed on live PostgreSQL 16 (102 tables at head, 90 at 0008), and the SQLite migration test passes with the 12 new tables and the 0009 to 0008 downgrade. RLS policies exist on the new tables in PostgreSQL.
+- Frontend: typecheck, lint, and build passed (35 routes, 38 static pages generated, including /enterprise/settings, /enterprise/audit, and /support/sla). Ruff passes on the new Phase 9 files; pre-existing long lines in migrations 0001 to 0004 remain.
+- npm audit could not run (registry endpoint blocked by VM policy); the OSV fallback query of all 420 installed packages found 33 advisory hits (Next.js 25, PostCSS 4 fixed by the 8.5.34 upgrade, glob 3 dev-only). PostCSS 8.4.49 upgraded to 8.5.34; build and typecheck re-verified after the upgrade. requirements.txt pydantic-settings pin fixed (2.7.0 to 2.16.4).
+- Live API smoke test against PostgreSQL 16 and Redis 7: /health/ready reports database ok and redis ok; register, verify, organization, team, readiness (no_go), and AI budget all work against the live database. PostgreSQL 16 and Redis 7 were reinstalled via apt during this phase after another VM replacement removed them, and the cluster was started by hand.
+- Load test, backup and restore test, security audit script, and pip-audit results are recorded above and in their documents. npm audit did not run (registry endpoint blocked by VM policy).
+
 ## Known limitations and blockers
 
 - Live marketplace acceptance is BLOCKED. No eBay, Amazon SP-API, Shopify, or supplier test account exists, so no adapter has been verified against a real provider. The capability registry seeds every live marketplace operation as `unverified`, `partial`, or `not_supported`, and no live operation is marked `supported`. Real test accounts are Aqib-only.
@@ -545,7 +604,7 @@ Dropshipping Intelligence, 10 of 10 items:
 - Access tokens are stored in browser localStorage in the frontend. An HttpOnly cookie session is a later security improvement, recorded here and not claimed as done.
 - Server to server API keys are not built in v0.3. That is a v0.3 follow up, recorded in ARCHITECTURE.md section 19.
 - The frontend build, typecheck, lint, ruff, and pip-audit results are in the verification section above and in the Phase 1 report. All of them ran and passed in Phase 1.
-- The langgraph stack has 6 known pip-audit advisories (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240) whose fixes need langgraph 1.x, currently a release candidate, and checkpoint 3.x/4.x. They are not upgraded in this phase; see docs/decisions/0008-agent-orchestration.md.
+- The langgraph stack has 6 known pip-audit advisories (PYSEC-2026-83, PYSEC-2026-1527, PYSEC-2026-2573, PYSEC-2026-2574, PYSEC-2026-2575, PYSEC-2026-4240) whose fixes need langgraph 1.x, currently a release candidate, and checkpoint 3.x/4.x. They are not upgraded in this phase; see docs/decisions/0008-agent-orchestration.md. In v1.5, pip-audit found 4 more advisories in orjson 3.13.0 (PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406) with no fix version published, so there is nothing to upgrade to yet. Total: 10 advisories. The frontend has 25 known Next.js 14.2.35 advisories including 2 unauthenticated RCEs; the fix needs a major Next.js upgrade to 15.5.28+ or 16.x, not done in this phase. The dead letter queue is declared only: no task routes there and no failure handler exists, so exhausted tasks do not land in any DLQ; the celery_app.py and tasks.py docstrings claiming otherwise are wrong.
 - The agent checkpointer is in-memory per process. The database rows are the durable record, and resume falls back to them when no checkpoint exists, but the fallback path is not covered by a restart test.
 - Customer message synchronization is not built (v1.0.4): no adapter supports listing or syncing customer messages from a marketplace, so conversations exist only from stored data. Publishing a listing draft and sending a customer message are also not supported by any adapter yet; approved attempts are recorded as not supported.
 - No adapter contacts a supplier (v1.1.1): an ordered purchase order is a record inside SellerPilot, and the seller sends the order outside the system. No adapter supports price updates either, so an approved price change is recorded as not supported.
@@ -560,13 +619,17 @@ Dropshipping Intelligence, 10 of 10 items:
 
 ## Next version
 
-v1.5, Production Scale and Enterprise. Planned work: load and stress testing, database and queue optimization, API performance, AI cost optimization, recovery and backup restoration testing, security audits, enterprise permissions, and the final production readiness review. See ROADMAP.md.
+None. v1.5 is the final phase in the roadmap. The remaining work is Aqib-only: real marketplace, supplier, LLM, and Stripe accounts; a production host with a domain, TLS, and a managed database; scheduled production backups; a live monitoring provider; lawyer review of the legal documents; real beta sellers; and a Docker build on a machine with Docker.
+
+Phase 9 is partial by design: v1.5 32 of 34, with evidence above. The unticked items are "No unresolved critical security issues" (10 pip-audit advisories remain) and "Production monitoring operational" (no live monitoring provider is connected). The final production-readiness review is complete with verdict NO-GO.
 
 Phase 8 is complete: v1.4 13 of 13, v1.4.1 10 of 10, all with evidence above. No Phase 8 item is left unticked.
 
 The live acceptance parts of v0.5 and v0.6 stay open until real test accounts exist: real test accounts can connect and synchronize supported data (v0.5), and at least one functioning integration per prioritized marketplace with verified capabilities (v0.6). Until then, the v0.7 to v0.9 intelligence features work only from synced or imported data.
 
 Phase 7 is partial by design: v1.3 1 of 13, v1.3.1 11 of 18, all with evidence above. The unticked items are Aqib-only real-world steps, recorded in the checklist with dated notes.
+
+Phase 9 is the final phase and is partial by design (v1.5 32 of 34). The final production-readiness review verdict is NO-GO: all 14 GO conditions are open, all Aqib-only. Production monitoring is not operational, 10 dependency advisories remain unresolved, no live marketplace connection, live LLM call, live Stripe call, or real email has ever happened, and Docker builds remain unverified. There is no next version; v1.5 is the last phase in the roadmap. What remains is Aqib-only: real accounts, a production host, a lawyer review, real sellers, and a Docker build on a machine with Docker.
 
 Phase 5 is complete: v1.1 16 of 16, v1.1.1 8 of 8, v1.1.2 7 of 7, all with evidence above. No Phase 5 item is left unticked.
 

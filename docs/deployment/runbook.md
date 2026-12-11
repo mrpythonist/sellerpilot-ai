@@ -49,7 +49,7 @@ cd apps/api
 alembic upgrade head
 ```
 
-Verify the head revision is 0007 and the table count matches the migration notes. Never run
+Verify the head revision is 0009 and the table count matches the migration notes. Never run
 `alembic downgrade` on production data without a backup taken first.
 
 ## 5. Start services
@@ -88,3 +88,22 @@ Keep the previous image tagged. To roll back: stop the services, start the previ
 and run `alembic downgrade` only to the revision that matches that image, after a backup.
 Never downgrade across a migration that dropped a column or table without restoring from
 backup first.
+
+## 9. Backup and restore
+
+The full procedures live in [backup-restore.md](backup-restore.md) and
+[recovery-procedures-1.5.md](recovery-procedures-1.5.md). Summary:
+
+- Back up with `pg_dump` of the production PostgreSQL database, stored encrypted, retained
+  30 days. Verify the dump is not empty before rotating the previous one.
+- To restore: stop the API and workers, restore the dump into a fresh database with `psql`,
+  run `alembic current` and `alembic upgrade head` if the dump is from an older revision,
+  point `DATABASE_URL` at the restored database, start the services, and check
+  `GET /health/ready` plus the organization, store, and latest audit log counts against the
+  pre-restore notes.
+- The procedure was tested locally on 2026-12-11 with
+  `scripts/backup_restore_test.py` (run it from `apps/api` with the API venv):
+  SQLite file-copy backup 1,839,104 bytes and PostgreSQL 16 `pg_dump` backup 224,664 bytes,
+  both seeded with 1 organization, 1 store, 1 product, 1 order, and 1 invoice, both restored
+  with row counts matching exactly. No production backup exists yet; a backup that has never
+  been restored is not a backup, so restore to staging once a month once production exists.

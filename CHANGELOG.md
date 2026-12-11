@@ -2,6 +2,27 @@
 
 All notable changes to SellerPilot AI are recorded here. The format is based on Keep a Changelog. Versions are in order from v0.1 to v1.5, as set in ROADMAP.md.
 
+## [1.5.0] - 2026-12-11
+
+### Added
+
+- v1.5 Production Scale and Enterprise (partial, 32 of 34 items): team management, custom roles with granular permissions and owner-only `data.delete`, organization settings, advanced audit reports with CSV export, enterprise usage overrides effective only on the enterprise plan, per-provider integration settings, advanced billing profiles and invoice approval, support SLA policies and breach reporting with assignment, monthly AI cost budgets with per-run token caps and enforcement at run start and by daily Celery task, data retention policies with a retention task, owner-only data export and hard deletion with a typed DELETE confirmation and post-delete verification, and the final production-readiness review. Alembic migration 0009: 12 new tables (teams, team_memberships, custom_roles, organization_settings, ai_cost_budgets, data_retention_policies, enterprise_usage_overrides, integration_settings, billing_profiles, support_sla_policies, data_export_requests, production_readiness_reviews), with row level security on all twelve in PostgreSQL, plus 8 composite indexes scoped by organization_id.
+- Reliability: local load and stress testing (scripts/load_test.py, 700 requests, 0 errors, no breaking point up to concurrency 80 in TestClient mode; live-server run over real HTTP, 600 requests, 0 errors, breaking point at concurrency 50, single-node measurement only), database optimization (8 new indexes), queue optimization (prefetch 1, max tasks per child 500, per-task rate limits, Beat schedules for retention and budget enforcement; the dead letter queue is declared only, no task routes there, so exhausted tasks do not land in any DLQ), API performance (x-response-time-ms header, slow-request log over 500 ms), AI cost optimization in code with the stub provider only, recovery and backup restoration testing (scripts/backup_restore_test.py, SQLite and live PostgreSQL 16 restores with counts matching exactly).
+- Security: self-audit script (scripts/security_audit.py, 14 checks, 14 passed) and a written self-audit (docs/security/self-audit-1.5.md). This is a SELF-AUDIT, never a penetration test. Tenant isolation, OAuth state, permission, and API security checks are automated tests plus a written review of the code.
+- Frontend `/enterprise` page (teams, custom roles, organization settings) and `/readiness` page (14 GO conditions, 6 closed checks, verdict NO-GO), plus `/enterprise/settings` (organization settings form), `/enterprise/audit` (filtered audit report with CSV export), and `/support/sla` (SLA policies, breach report, request assignment), with dashboard links, all showing real stored data only.
+- Security fixes: chunked request bodies bypassed the 1 MB limit (streaming byte-count enforcement added), login rate limit bypassable via spoofed X-Forwarded-For (limiter now keyed on email alone), placeholder SECRET_KEY/TOKEN_ENCRYPTION_KEY usable in production (startup now refuses), unresolvable pydantic-settings pin fixed (2.7.0 to 2.16.4). PostCSS upgraded 8.4.49 to 8.5.34, fixing 4 advisories. Four new regression tests in tests/test_phase9.py (30 Phase 9 tests total). See docs/security-audit-v1.5.md.
+- Documentation: decision record 0013, enterprise features, performance docs (load test, database optimization, queue and worker scaling, AI cost optimization), security self-audit, data retention and deletion, recovery procedures, marketplace limitations, and the final production-readiness review (docs/launch/production-readiness-review-1.5.md).
+- CI: pip-audit, security self-audit, and local load test steps added to the prepared workflow in ~/workspace/goals/sellerpilot-ai/hidden_files/ci-workflows/ci.yml (Aqib adds the file through the GitHub web UI; it is not in the repository).
+
+### Known limitations
+
+- Final production-readiness review verdict is NO-GO. All 14 GO conditions are open, all Aqib-only: live LLM key, live marketplace account, live supplier API, live Stripe keys, plan prices set, real mailer, production host, domain and TLS, live backups, live monitoring, lawyer review, real sellers, Docker verified, persistent checkpointer.
+- "No unresolved critical security issues" is unticked: pip-audit found 10 advisories (6 langgraph carried from Phase 4, 4 orjson with no fix version published). npm audit could not run: the registry audit endpoint is blocked by the VM network policy, so an OSV batch query of all 420 installed packages was used instead; it found 33 advisory hits, including 25 in Next.js 14.2.35 (2 unauthenticated RCEs; fix needs a major Next.js upgrade to 15.5.28+ or 16.x, not done in this phase).
+- "Production monitoring operational" is unticked: monitoring is code only, no live monitoring provider is connected.
+- Load and stress results are local single-node measurements on a small VM; production-scale capacity is not claimed. No breaking point was found up to concurrency 80, but that says nothing about production load.
+- No live LLM call has been made; agents run with the stub provider. No live Stripe call has been made; no Stripe test key exists. No real email has been sent. Docker builds and Compose remain unverified.
+- Background worker scaling is configuration and documentation only; no live scaled deployment exists.
+
 ## [1.4.1] - 2026-12-11
 
 ### Added

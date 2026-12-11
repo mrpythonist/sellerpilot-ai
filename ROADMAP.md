@@ -219,17 +219,17 @@ Acceptance: dropshipping sellers can monitor product, supplier and fulfillment r
 
 ### v1.5 - Production Scale and Enterprise
 
-Status: not started.
+Status: partial by design, 2026-12-11, 32 of 34 items. Reliability 9 of 9, security 8 of 8, enterprise 8 of 8, final release 7 of 9. Done in code, tests, and docs: local load and stress tests (700 requests, 0 errors, no breaking point to concurrency 80, single-node VM only), 8 database indexes, queue and worker scaling configuration, AI cost budgets with enforcement, local backup and restore tests (SQLite and live PostgreSQL 16, counts match), security self-audit (14 checks, 14 passed, not a penetration test), tenant isolation, OAuth, permission, and API security audits, dependency audit (pip-audit: 10 advisories; npm audit blocked by the VM network policy, OSV fallback query found 33 advisory hits including 25 in Next.js 14.2.35), data retention and verified deletion, teams, custom roles, organization settings, advanced audit reports, enterprise usage limits, integration management, advanced billing, support workflows, and the final production-readiness review. Not done: "No unresolved critical security issues" (10 advisories remain) and "Production monitoring operational" (no live monitoring provider is connected). The final production-readiness review is complete and its verdict is NO-GO: all 14 GO conditions are open, all Aqib-only.
 
 Reliability: load testing, stress testing, database optimization, queue optimization, background worker scaling, API performance optimization, AI cost optimization, recovery testing, backup restoration testing.
 
-Security: security audit, tenant isolation audit, OAuth security audit, permission audit, API security testing, dependency vulnerability audit, data retention policies, data deletion verification.
+Security: security audit (self-audit, not a penetration test), tenant isolation audit, OAuth security audit, permission audit, API security testing, dependency vulnerability audit, data retention policies, data deletion verification.
 
 Enterprise: team management, advanced role permissions, organization settings, advanced audit reports, enterprise usage limits, integration management, advanced billing, support workflows.
 
-Final release: all critical tests passing, no unresolved critical security issues, production monitoring operational, documentation complete, recovery procedures documented, marketplace integration limitations documented, customer onboarding tested, billing tested, final production readiness review.
+Final release: all critical tests passing, no unresolved critical security issues (not done: 10 advisories remain), production monitoring operational (not done: no live provider), documentation complete, recovery procedures documented, marketplace integration limitations documented, customer onboarding tested, billing tested, final production readiness review (complete, verdict NO-GO).
 
-Acceptance: SellerPilot AI is a reliable, commercially usable multi tenant ecommerce operations platform.
+Acceptance: SellerPilot AI is a reliable, commercially usable multi tenant ecommerce operations platform. Not met: the final review verdict is NO-GO. The platform is reliable in local tests and has enterprise features in code, but it has no live marketplace connection, no live LLM, no live billing, no production host, no live monitoring, no lawyer review, and no real customers, so it is not commercially usable yet.
 
 ## Final project completion criteria
 

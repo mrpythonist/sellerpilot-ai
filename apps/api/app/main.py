@@ -19,6 +19,7 @@ from .routers import (
     competitors,
     decisions,
     dropshipping,
+    enterprise,
     health,
     integrations,
     inventory,
@@ -40,7 +41,36 @@ from .routers import (
 
 configure_logging(settings.log_level)
 
-app = FastAPI(title="SellerPilot AI", version="1.4.1", docs_url="/docs", redoc_url="/redoc")
+DEFAULT_SECRET_KEY = "change-me-to-a-long-random-secret"
+DEFAULT_TOKEN_ENCRYPTION_KEY = "change-me-to-a-32-byte-base64-key"
+
+
+def require_production_secrets(cfg=settings) -> None:
+    """Refuse to run in production on the placeholder secrets.
+
+    The defaults in config.py are public strings from this repository.
+    With the default SECRET_KEY anyone can forge JWTs and OAuth state
+    signatures; with the default token key, stored marketplace tokens
+    cannot be encrypted. Production must set both from the environment.
+    Development and test runs are unaffected.
+    """
+    if not cfg.is_production:
+        return
+    if cfg.secret_key == DEFAULT_SECRET_KEY:
+        raise RuntimeError(
+            "SECRET_KEY is still the placeholder value. Set a long random "
+            "SECRET_KEY before running with APP_ENV=production."
+        )
+    if cfg.token_encryption_key == DEFAULT_TOKEN_ENCRYPTION_KEY:
+        raise RuntimeError(
+            "TOKEN_ENCRYPTION_KEY is still the placeholder value. Set a real "
+            "32-byte base64 key before running with APP_ENV=production."
+        )
+
+
+require_production_secrets()
+
+app = FastAPI(title="SellerPilot AI", version="1.5.0", docs_url="/docs", redoc_url="/redoc")
 
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(
@@ -77,6 +107,7 @@ app.include_router(analytics.router)
 app.include_router(launch.router)
 app.include_router(advanced.router)
 app.include_router(dropshipping.router)
+app.include_router(enterprise.router)
 
 
 def _error_body(code: str, message: str, details: dict | None = None) -> dict:
@@ -106,4 +137,4 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.get("/")
 def root():
-    return {"data": {"name": "SellerPilot AI", "version": "1.4.1"}}
+    return {"data": {"name": "SellerPilot AI", "version": "1.5.0"}}

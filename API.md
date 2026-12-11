@@ -467,6 +467,25 @@ Scheduled reports run through Celery tasks (`send_daily_summary`, `send_weekly_r
 
 - `GET /api/v1/dashboard/overview` - overview data: connected stores, orders monitored, products monitored, active agents, pending approvals, critical alerts, detected opportunities, estimated financial impact, recent agent executions, operational health. Every value comes from stored data. If there is no data, the value is zero or empty, not a sample value.
 
+### 3.20 Enterprise (v1.5)
+
+All endpoints are under `/api/v1/organizations/{organization_id}` and tenant scoped: a caller outside the organization gets 404. No enterprise customer exists.
+
+- Teams: `GET /teams`, `POST /teams` (admin), `GET /teams/{team_id}/members`, `POST /teams/{team_id}/members` (admin, member must already belong to the organization), `DELETE /teams/{team_id}` (admin).
+- Custom roles: `GET /custom-roles`, `POST /custom-roles` (admin, unknown permission keys return 400), `PATCH /members/{user_id}/custom-role` (admin), `GET /effective-permissions` (own role plus custom role keys, owner-only keys stripped from non-owners).
+- Settings: `GET /settings`, `PATCH /settings` (admin).
+- Audit reports: `GET /audit-report?action=&user_id=&result=&days=30&limit=100`, `GET /audit-report/export.csv?days=30` (admin, CSV, capped at 5000 rows).
+- Usage limits: `GET /usage-overrides`, `POST /usage-overrides` (admin; effective only on the enterprise plan).
+- Integrations: `GET /integration-settings`, `PUT /integration-settings/{provider}` (manager; provider is shopify, ebay, amazon, or supplier).
+- Advanced billing: `GET /billing-profile`, `PATCH /billing-profile` (admin), `POST /invoices/{invoice_id}/approve` (admin; a void invoice cannot be approved).
+- Support workflows: `GET /sla-policies`, `POST /sla-policies` (admin), `GET /sla-breaches`, `POST /support-requests/{request_id}/assign` (manager with `support.assign`).
+- AI cost budgets: `GET /ai-cost-budget`, `PATCH /ai-cost-budget` (admin), `POST /ai-cost-budget/enforce` (admin).
+- Retention: `GET /retention-policies`, `POST /retention-policies` (admin), `POST /retention/run` (admin; deletes log rows only).
+- Data export and deletion: `POST /data-export` (owner), `GET /data-exports` (admin), `POST /delete` (owner; body `{"confirm": "DELETE", "export_verified": true}`; hard deletes every tenant row and returns the verification result).
+- Readiness: `GET /readiness` (verdict, open and closed conditions, monitoring note), `POST /readiness/review` (admin; stores the review with its verdict, which in v1.5 is `no_go`).
+
+Every response carries `x-response-time-ms` (new in v1.5) and `x-correlation-id` headers, plus the security headers from section 1.
+
 ## 4. Request and response examples
 
 Register:

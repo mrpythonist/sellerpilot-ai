@@ -82,6 +82,7 @@ class OrganizationMembership(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    custom_role_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("custom_roles.id"), nullable=True)
     invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -1808,6 +1809,7 @@ class Invoice(Base):
     stripe_invoice_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     provider_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="stub")
     lines_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    approved_for_payment: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -2106,6 +2108,7 @@ class SupportRequest(Base):
     category: Mapped[str] = mapped_column(String(30), nullable=False, default="other")
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(
@@ -2364,3 +2367,326 @@ class SupplierSwitchRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+# --- Phase 9: enterprise readiness (v1.5) ---
+#
+# Teams, custom roles, organization settings, AI cost budgets, data
+# retention, enterprise usage overrides, integration management,
+# billing profiles, support SLAs, data exports, and production
+# readiness reviews. Every table is tenant scoped by organization_id
+# and gets row level security in migration 0009. No enterprise
+# customer exists; these tables hold configuration and records for
+# the organization that creates them, nothing more.
+
+CUSTOM_PERMISSION_KEYS = (
+    "billing.manage",
+    "billing.view",
+    "team.manage",
+    "roles.manage",
+    "settings.manage",
+    "audit.view",
+    "audit.export",
+    "integrations.manage",
+    "agents.execute",
+    "agents.configure",
+    "data.export",
+    "data.delete",
+    "support.manage",
+    "support.assign",
+)
+
+# Granular permission keys granted by each built in role. A custom
+# role adds keys on top of the member's built in role; it never
+# removes a key the built in role already grants, and it never grants
+# owner-only keys (billing.manage is admin and above, data.delete is
+# owner only) unless the member already holds that base role.
+BASE_ROLE_PERMISSIONS = {
+    "viewer": ("billing.view", "audit.view"),
+    "operator": ("billing.view", "audit.view", "support.manage"),
+    "manager": ("billing.view", "audit.view", "support.manage", "support.assign", "agents.configure", "data.export"),
+    "admin": (
+        "billing.view",
+        "billing.manage",
+        "audit.view",
+        "audit.export",
+        "support.manage",
+        "support.assign",
+        "agents.configure",
+        "agents.execute",
+        "data.export",
+        "team.manage",
+        "roles.manage",
+        "settings.manage",
+        "integrations.manage",
+    ),
+    "owner": CUSTOM_PERMISSION_KEYS,
+}
+
+OWNER_ONLY_KEYS = ("data.delete",)
+
+
+class Team(Base):
+    """A team inside an organization (v1.5). Teams group members for
+    support assignment and reporting; they grant no access by
+    themselves. Membership in the organization is still required."""
+
+    __tablename__ = "teams"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class TeamMembership(Base):
+    __tablename__ = "team_memberships"
+    __table_args__ = (UniqueConstraint("team_id", "user_id", name="uq_team_membership"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    team_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("teams.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False, index=True)
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CustomRole(Base):
+    """A named set of extra granular permission keys (v1.5). Assigned
+    to a membership; the effective permissions are the built in role
+    keys plus the custom role keys, minus owner-only keys when the
+    member is not an owner."""
+
+    __tablename__ = "custom_roles"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_custom_role_org_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    permission_keys_json: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class OrganizationSetting(Base):
+    """One settings row per organization (v1.5). Defaults, locale,
+    notification routing, and support contact details live here, not
+    in scattered columns."""
+
+    __tablename__ = "organization_settings"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_org_settings_org"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    default_currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    default_timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    default_language: Mapped[str] = mapped_column(String(10), nullable=False, default="en")
+    support_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    notification_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    weekly_report_day: Mapped[str] = mapped_column(String(10), nullable=False, default="monday")
+    settings_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class AiCostBudget(Base):
+    """Monthly AI cost budget for one organization (v1.5). Token
+    budgets are enforced against stored agent run totals; spend caps
+    are in integer minor units and are estimates from the configured
+    model price per token, because no live LLM bill exists to read.
+    With the stub provider the spend is always zero and only the
+    token budget can bind."""
+
+    __tablename__ = "ai_cost_budgets"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_ai_budget_org"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    monthly_token_budget: Mapped[int] = mapped_column(nullable=False, default=100000)
+    per_run_token_cap: Mapped[int] = mapped_column(nullable=False, default=10000)
+    monthly_spend_cap_minor: Mapped[int | None] = mapped_column(nullable=True)
+    price_per_million_tokens_minor: Mapped[int | None] = mapped_column(nullable=True)
+    preferred_model: Mapped[str] = mapped_column(String(100), nullable=False, default="stub")
+    fallback_model: Mapped[str] = mapped_column(String(100), nullable=False, default="stub")
+    enforce_budget: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class DataRetentionPolicy(Base):
+    """How long one category of operational data is kept (v1.5).
+    Categories are audit_logs and integration_logs. Retention never
+    deletes business records (orders, invoices, products); it only
+    purges log rows older than the configured days."""
+
+    __tablename__ = "data_retention_policies"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "category", name="uq_retention_org_category"),
+        CheckConstraint("category IN ('audit_logs', 'integration_logs')", name="ck_retention_category"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    retain_days: Mapped[int] = mapped_column(nullable=False, default=365)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class EnterpriseUsageOverride(Base):
+    """A per-organization limit override (v1.5). Overrides apply only
+    on the enterprise plan: the effective limit is the override when
+    one exists and the organization is on enterprise, otherwise the
+    plan limit. An override never raises a limit on a lower plan."""
+
+    __tablename__ = "enterprise_usage_overrides"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "metric", name="uq_usage_override_org_metric"),
+        CheckConstraint(
+            "metric IN ('stores', 'products_monitored', 'agent_executions', 'ai_tokens', "
+            "'workflow_executions', 'orders_processed', 'storage_mb', 'team_members')",
+            name="ck_usage_override_metric",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    metric: Mapped[str] = mapped_column(String(40), nullable=False)
+    limit_value: Mapped[int] = mapped_column(nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class IntegrationSetting(Base):
+    """Per-organization, per-provider integration controls (v1.5).
+    Disabling a provider stops new syncs for its stores; it never
+    deletes stored data or credentials. Rate limits here cap the
+    per-store token bucket below the provider default, never above
+    it."""
+
+    __tablename__ = "integration_settings"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "provider", name="uq_integration_setting_org_provider"),
+        CheckConstraint(
+            "provider IN ('shopify', 'ebay', 'amazon', 'supplier')", name="ck_integration_setting_provider"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    rate_limit_per_minute: Mapped[int | None] = mapped_column(nullable=True)
+    webhooks_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    auto_sync_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class BillingProfile(Base):
+    """Billing contact and invoicing controls for one organization
+    (v1.5). Invoice approval is a human gate: when required, an
+    invoice must be approved before payment is attempted. No price
+    is set anywhere, so approval never authorises a real charge."""
+
+    __tablename__ = "billing_profiles"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_billing_profile_org"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    billing_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    billing_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tax_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    purchase_order_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    invoice_approval_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    dunning_retry_days: Mapped[int] = mapped_column(nullable=False, default=3)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class SupportSlaPolicy(Base):
+    """First-response and resolution targets for one support category
+    (v1.5). Targets are recorded and reported; nothing in the
+    platform enforces a real response time, because there is no
+    support team yet. A breach is a stored fact, not an alert to a
+    team that does not exist."""
+
+    __tablename__ = "support_sla_policies"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "category", name="uq_sla_org_category"),
+        CheckConstraint(
+            "category IN ('billing', 'account', 'store_connection', 'agents', 'bug', "
+            "'feature', 'refund', 'dispute', 'legal', 'other')",
+            name="ck_sla_category",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    first_response_minutes: Mapped[int] = mapped_column(nullable=False, default=480)
+    resolution_minutes: Mapped[int] = mapped_column(nullable=False, default=4320)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class DataExportRequest(Base):
+    """A record of an organization data export (v1.5). The export
+    itself is generated on demand and returned to the requesting
+    owner; the row records who asked, when, and how many records
+    each section held, so an export is auditable."""
+
+    __tablename__ = "data_export_requests"
+    __table_args__ = (CheckConstraint("status IN ('completed', 'failed')", name="ck_export_status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("users.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
+    counts_json: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProductionReadinessReview(Base):
+    """One stored production-readiness review (v1.5). The verdict is
+    computed from the open GO conditions at review time and stored
+    with them, so a later reader can see exactly what was open when
+    the verdict was given. The v1.5 review verdict is NO-GO."""
+
+    __tablename__ = "production_readiness_reviews"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=new_uuid)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("organizations.id"), nullable=True)
+    verdict: Mapped[str] = mapped_column(String(20), nullable=False)
+    open_conditions_json: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    closed_conditions_json: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

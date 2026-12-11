@@ -2,7 +2,9 @@
 password recovery, and the current user profile.
 
 Login is blocked until the email address is verified. Failed logins are
-rate limited per email and IP (5 failures in 15 minutes, then 429).
+rate limited per email (5 failures in 15 minutes, then 429). The key is
+the email alone: the client IP comes from X-Forwarded-For and can be
+spoofed, so it must not reset the counter.
 Refresh tokens rotate on every use. Email verification and password
 reset tokens are random values stored hashed, single use, time limited.
 In development the mail is written to the dev outbox file; no real email
@@ -44,22 +46,25 @@ from ..security import (
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
-# In memory login rate limiting: (email, ip) -> list of failure timestamps.
-# A Redis backed limiter is the production follow up.
-_LOGIN_FAILURES: dict[tuple[str, str], list[float]] = {}
+# In memory login rate limiting: email -> list of failure timestamps.
+# The key is the email alone, never the client IP. The client IP comes
+# from X-Forwarded-For, which anyone can spoof, so keying on (email, ip)
+# let an attacker reset the counter by rotating the header. A Redis
+# backed limiter is the production follow up.
+_LOGIN_FAILURES: dict[str, list[float]] = {}
 _LOGIN_WINDOW_SECONDS = 15 * 60
 _LOGIN_MAX_FAILURES = 5
 
 
-def _login_blocked(email: str, ip: str) -> bool:
+def _login_blocked(email: str) -> bool:
     now = time.time()
-    failures = [t for t in _LOGIN_FAILURES.get((email, ip), []) if now - t < _LOGIN_WINDOW_SECONDS]
-    _LOGIN_FAILURES[(email, ip)] = failures
+    failures = [t for t in _LOGIN_FAILURES.get(email, []) if now - t < _LOGIN_WINDOW_SECONDS]
+    _LOGIN_FAILURES[email] = failures
     return len(failures) >= _LOGIN_MAX_FAILURES
 
 
-def _record_login_failure(email: str, ip: str) -> None:
-    _LOGIN_FAILURES.setdefault((email, ip), []).append(time.time())
+def _record_login_failure(email: str) -> None:
+    _LOGIN_FAILURES.setdefault(email, []).append(time.time())
 
 
 def _user_out(user: User) -> UserOut:
@@ -151,11 +156,11 @@ def verify_email(payload: VerifyEmailIn, request: Request, db: Session = Depends
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     email = payload.email.lower()
     ip = client_ip(request) or "unknown"
-    if _login_blocked(email, ip):
+    if _login_blocked(email):
         raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again later.")
     user = db.query(User).filter_by(email=email).first()
     if user is None or not verify_password(payload.password, user.password_hash):
-        _record_login_failure(email, ip)
+        _record_login_failure(email)
         write_audit(
             db,
             action="login",

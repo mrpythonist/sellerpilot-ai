@@ -916,6 +916,85 @@ export type BetaReadinessSummary = {
   verdict_reason: string;
 };
 
+
+export type Team = {
+  id: string;
+  name: string;
+  description: string;
+  member_count: number;
+  created_at: string;
+};
+
+export type CustomRole = {
+  id: string;
+  name: string;
+  description: string;
+  permission_keys: string[];
+  created_at: string;
+};
+
+export type ReadinessCondition = {
+  id: string;
+  description: string;
+  owner?: string;
+};
+
+export type Readiness = {
+  verdict: string;
+  verdict_text: string;
+  generated_at: string;
+  open_conditions: ReadinessCondition[];
+  closed_conditions: ReadinessCondition[];
+  open_count: number;
+  closed_count: number;
+  reason: string;
+  monitoring_operational: boolean;
+  monitoring_note: string;
+  latest_stored_review: { id: string; verdict: string; created_at: string; notes: string } | null;
+};
+
+export type AiBudget = {
+  monthly_token_budget: number;
+  tokens_used_this_month: number;
+  tokens_remaining: number;
+  per_run_token_cap: number;
+  preferred_model: string;
+  fallback_model: string;
+  monthly_spend_cap_minor: number | null;
+  estimated_spend_minor: number | null;
+  estimated_spend_note: string;
+  provider: string;
+  over_token_budget: boolean;
+  over_spend_cap: boolean;
+  allowed: boolean;
+  enforce_budget: boolean;
+};
+
+export type OrganizationSettings = {
+  default_currency_code: string | null;
+  default_timezone: string | null;
+  default_language: string | null;
+  support_email: string | null;
+  notification_email: string | null;
+  weekly_report_day: string | null;
+  updated_at: string;
+};
+
+export type SlaPolicy = {
+  category: string;
+  first_response_minutes: number;
+  resolution_minutes: number;
+};
+
+export type SlaBreach = {
+  request_id: string;
+  category: string;
+  status: string;
+  age_minutes: number;
+  first_response_target_minutes: number;
+  breach: string;
+};
+
 export const api = {
   register: (email: string, password: string, full_name: string) =>
     request<{ id: string }>("/api/v1/auth/register", {
@@ -1512,5 +1591,99 @@ export const api = {
     request<Record<string, unknown>>(
       `/api/v1/dropshipping/switch-requests/${requestId}/reject?organization_id=${organizationId}`,
       { method: "POST", body: JSON.stringify({ reason: reason ?? null }) },
+    ),
+
+  // Enterprise (v1.5)
+  listTeams: (organizationId: string) =>
+    request<Team[]>(`/api/v1/organizations/${organizationId}/teams`),
+  createTeam: (organizationId: string, name: string, description = "") =>
+    request<Team>(`/api/v1/organizations/${organizationId}/teams`, {
+      method: "POST",
+      body: JSON.stringify({ name, description }),
+    }),
+  listCustomRoles: (organizationId: string) =>
+    request<{ data: CustomRole[]; available_keys: string[] }>(
+      `/api/v1/organizations/${organizationId}/custom-roles`,
+    ),
+  createCustomRole: (organizationId: string, name: string, permissionKeys: string[]) =>
+    request<CustomRole>(`/api/v1/organizations/${organizationId}/custom-roles`, {
+      method: "POST",
+      body: JSON.stringify({ name, permission_keys: permissionKeys }),
+    }),
+  getEffectivePermissions: (organizationId: string) =>
+    request<{ role: string; custom_role_id: string | null; permissions: string[] }>(
+      `/api/v1/organizations/${organizationId}/effective-permissions`,
+    ),
+  getOrganizationSettings: (organizationId: string) =>
+    request<OrganizationSettings>(`/api/v1/organizations/${organizationId}/settings`),
+  updateOrganizationSettings: (organizationId: string, patch: Record<string, unknown>) =>
+    request<OrganizationSettings>(`/api/v1/organizations/${organizationId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  getAuditReport: (
+    organizationId: string,
+    days = 30,
+    filters: { action?: string; result?: string } = {},
+  ) => {
+    const query = new URLSearchParams({ days: String(days) });
+    if (filters.action) query.set("action", filters.action);
+    if (filters.result) query.set("result", filters.result);
+    return request<{ days: number; total_returned: number; by_action: Record<string, number>; entries: Record<string, unknown>[] }>(
+      `/api/v1/organizations/${organizationId}/audit-report?${query.toString()}`,
+    );
+  },
+  exportAuditCsv: async (organizationId: string, days = 30) => {
+    const token = getToken();
+    const response = await fetch(
+      `${API_URL}/api/v1/organizations/${organizationId}/audit-report/export.csv?days=${days}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!response.ok) throw new Error(`Export failed with status ${response.status}`);
+    return response.text();
+  },
+  listIntegrationSettings: (organizationId: string) =>
+    request<{ provider: string; enabled: boolean; rate_limit_per_minute: number | null; webhooks_enabled: boolean; auto_sync_enabled: boolean }[]>(
+      `/api/v1/organizations/${organizationId}/integration-settings`,
+    ),
+  updateIntegrationSetting: (organizationId: string, provider: string, patch: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/api/v1/organizations/${organizationId}/integration-settings/${provider}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  getAiBudget: (organizationId: string) =>
+    request<AiBudget>(`/api/v1/organizations/${organizationId}/ai-cost-budget`),
+  updateAiBudget: (organizationId: string, patch: Record<string, unknown>) =>
+    request<AiBudget>(`/api/v1/organizations/${organizationId}/ai-cost-budget`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  getReadiness: (organizationId: string) =>
+    request<Readiness>(`/api/v1/organizations/${organizationId}/readiness`),
+  storeReadinessReview: (organizationId: string) =>
+    request<Record<string, unknown>>(`/api/v1/organizations/${organizationId}/readiness/review`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  getSlaBreaches: (organizationId: string) =>
+    request<SlaBreach[]>(`/api/v1/organizations/${organizationId}/sla-breaches`),
+  listSlaPolicies: (organizationId: string) =>
+    request<SlaPolicy[]>(`/api/v1/organizations/${organizationId}/sla-policies`),
+  upsertSlaPolicy: (organizationId: string, category: string, firstResponseMinutes: number, resolutionMinutes: number) =>
+    request<SlaPolicy>(`/api/v1/organizations/${organizationId}/sla-policies`, {
+      method: "POST",
+      body: JSON.stringify({
+        category,
+        first_response_minutes: firstResponseMinutes,
+        resolution_minutes: resolutionMinutes,
+      }),
+    }),
+  assignSupportRequest: (organizationId: string, requestId: string, userId: string) =>
+    request<{ request_id: string; assigned_to_user_id: string; status: string }>(
+      `/api/v1/organizations/${organizationId}/support-requests/${requestId}/assign`,
+      {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId }),
+      },
     ),
 };

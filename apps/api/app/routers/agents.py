@@ -14,7 +14,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from ..agents.engine import get_or_create_config, start_agent_run
+from ..agents.engine import AiBudgetExceeded, get_or_create_config, start_agent_run
 from ..agents.registry import AGENT_REGISTRY, get_agent
 from ..billing.service import PlanLimitExceeded
 from ..database import get_db
@@ -163,6 +163,17 @@ def update_agent_config(
     if payload.model is not None:
         config.model = payload.model
     if payload.token_budget is not None:
+        # v1.5: the per-run token cap in the AI cost budget is the
+        # ceiling. A config above the cap is refused, not silently
+        # lowered, so the seller sees the limit.
+        from ..enterprise import get_budget
+
+        budget = get_budget(db, org.id)
+        if budget is not None and payload.token_budget > budget.per_run_token_cap:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Token budget exceeds the per-run cap of {budget.per_run_token_cap} tokens.",
+            )
         config.token_budget = payload.token_budget
     if payload.timeout_seconds is not None:
         config.timeout_seconds = payload.timeout_seconds
@@ -203,6 +214,8 @@ def start_run(
             correlation_id=payload.correlation_id,
         )
     except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AiBudgetExceeded as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     db.refresh(run)
     return {"data": _run_out(run)}
@@ -347,6 +360,8 @@ def retry_run(
             correlation_id=run.correlation_id,
         )
     except PlanLimitExceeded as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AiBudgetExceeded as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     db.refresh(new_run)
     return {"data": _run_out(new_run)}
